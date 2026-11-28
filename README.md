@@ -219,6 +219,20 @@ APK model/package checks and preview signing regression suite.
 Device-motion sensing is removed. Aergis does not register gyroscope or accelerometer listeners, collect device-motion readings, or pause pointer, pinch, gesture actions or calibration based on phone movement. Camera/display orientation mapping still keeps screen coordinates aligned.
 
 
+## Gaze-assisted aiming
+
+Open **Control → Precision tools → Gaze Lab** and start the front camera. Keep the phone
+and your head steady while following nine calibration targets and nine validation
+targets. After validation passes, switch on **Gaze assist** in the lab or in
+**Precision tools**, then return to Control and arm the pointer. The calibration stays
+in memory for this app session and applies to the display orientation used in
+the lab.
+
+Gaze can make a small correction when your fingertip is tracking and moving
+slowly. If eye samples drop out or disagree, the correction fades. Pinch and
+mapped gestures still decide when to click or drag. Use **Restart calibration**
+to clear the current fit or turn off **Gaze assist** for hand-only aiming.
+
 ## Accessibility and local evidence
 
 The accessibility service can retrieve the active window's accessibility node

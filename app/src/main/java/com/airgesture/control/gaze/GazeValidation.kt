@@ -3,7 +3,7 @@ package com.airgesture.control.gaze
 import kotlin.math.hypot
 
 /**
- * Research-only accuracy measurement. All estimates and targets use normalized full-display
+ * Held-out accuracy measurement. All estimates and targets use normalized full-display
  * coordinates, but the Euclidean error must be weighted by the actual screen pixel dimensions.
  * This code never authorizes an Android action.
  */
@@ -58,6 +58,12 @@ internal object GazeValidation {
         val worstIndex = errors.indices.maxByOrNull { errors[it].diagonalPercent } ?: return null
         return Summary(median, errors[worstIndex].diagonalPercent, worstIndex)
     }
+    fun passesAssistCheck(errors: List<Error?>): Boolean {
+        if (errors.size != targets.size || errors.any { it == null }) return false
+        val summary = summarize(errors.filterNotNull()) ?: return false
+        return summary.medianPercent <= 5.0 && summary.worstPercent <= 10.0
+    }
+
     /**
      * Validation rejection is evidence of non-coverage, never an ignorable missing value.
      * Median is computed over measurable targets only and must be labeled with its count.

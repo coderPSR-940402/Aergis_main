@@ -11,6 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import com.airgesture.control.gaze.GazeDisplay
+import com.airgesture.control.gaze.GazeLab
+import com.airgesture.control.gaze.GazeLabActivity
 import com.airgesture.control.ui.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -675,11 +678,25 @@ class MainActivity : ComponentActivity() {
             ProductLink(AergisDestination.CALIBRATION, stringResource(R.string.product_calibration_optional), navigate)
             ProductLink(AergisDestination.PRACTICE, stringResource(R.string.product_practice_help), navigate)
             ProductLink(AergisDestination.LIVE, stringResource(R.string.product_live_help), navigate)
-            AergisPanel {
-                AergisSection("Gaze-assisted targeting", stringResource(R.string.product_gaze_help))
-                AergisButton({ startActivity(Intent(this@MainActivity, com.airgesture.control.gaze.GazeLabActivity::class.java)) },
-                    Modifier.fillMaxWidth()) { Text(stringResource(R.string.gaze_lab)) }
+            GazeAssistPanel()
+
+        }
+    }
+
+    @Composable
+    private fun GazeAssistPanel() {
+        val settings by GazeLab.settings.collectAsStateWithLifecycle()
+        val display = GazeDisplay.current(this)
+        AergisPanel {
+            AergisSection(stringResource(R.string.gaze_assist), stringResource(R.string.product_gaze_help))
+            when {
+                settings.display == null -> Text(stringResource(R.string.gaze_assist_calibrate), color = AergisColors.Muted)
+                settings.display != display -> Text(stringResource(R.string.gaze_assist_display), color = AergisColors.Muted)
+                else -> AergisSettingRow(stringResource(R.string.gaze_assist),
+                    stringResource(R.string.gaze_assist_armed), settings.enabled, GazeLab::setEnabled)
             }
+            AergisButton({ startActivity(Intent(this@MainActivity, GazeLabActivity::class.java)) },
+                Modifier.fillMaxWidth()) { Text(stringResource(R.string.gaze_lab)) }
         }
     }
 
@@ -713,7 +730,7 @@ class MainActivity : ComponentActivity() {
             AergisPanel {
                 AergisSection(stringResource(R.string.product_experiments))
                 Text(stringResource(R.string.product_gaze_help), color = AergisColors.Muted)
-                AergisButton({ startActivity(Intent(this@MainActivity, com.airgesture.control.gaze.GazeLabActivity::class.java)) }, Modifier.fillMaxWidth()) {
+                AergisButton({ startActivity(Intent(this@MainActivity, GazeLabActivity::class.java)) }, Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.gaze_lab))
                 }
             }

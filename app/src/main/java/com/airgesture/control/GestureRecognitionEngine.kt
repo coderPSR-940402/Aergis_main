@@ -7,6 +7,9 @@ import android.util.Log
 import com.airgesture.control.filtering.KinematicValidator
 import com.airgesture.control.filtering.Point3D
 import com.airgesture.control.filtering.PoseGeometryEvidenceEvaluator
+import com.airgesture.control.gaze.GazeAimAssist
+import com.airgesture.control.gaze.GazeDisplay
+import com.airgesture.control.gaze.GazeLab
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
@@ -30,6 +33,10 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         )
     }
+    private val gazeAimAssist = GazeAimAssist()
+    @Volatile internal var gazeDisplay: GazeDisplay? = null
+    @Volatile internal var gazeCaptureId: Long? = null
+    private var gazeInputEpoch: Long? = null
     private val fingertipPatch = FingertipPatchTracker()
     private val palmTipFallback = PalmRelativeTipFallback()
     private var patchEpoch = -1L
@@ -223,8 +230,17 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 diagnosticFrameGapMs = null
                 try { publishWithAge(result, timestamp, nowIn(source), image.rotationDegrees, frameAge(), frame.inputEpoch) }
                 finally { currentPixels = null }
-                if (frame.inputEpoch == AirRuntime.state.value.inputEpoch)
-                    com.airgesture.control.gaze.GazeLab.offer(image, timestamp, frameAge())
+                val gazeState = AirRuntime.state.value
+                val gazeCapture = gazeCaptureId
+                if (!closed.get() && gazeCapture != null && frame.inputEpoch == gazeState.inputEpoch) {
+                    val display = gazeDisplay
+                    val live = if (display != null && GazeLab.settings.value.enabled && gazeState.pointerTracking &&
+                        gazeState.pointerEnabled && gazeState.controlMode == ControlMode.ARMED &&
+                        gazeState.foregroundContext.safety == ForegroundSafety.SAFE) {
+                        GazeLab.LiveContext(display, frame.inputEpoch, gazeState.actionEpoch)
+                    } else null
+                    GazeLab.offer(gazeCapture, context, image, timestamp, frameAge(), live)
+                }
                 val publishEnd = SystemClock.uptimeMillis()
                 lastPipelineAgeMs = frameAge().coerceAtLeast(0L)
                 metrics.recordFrame(publishEnd, frameAgeAtStart, preEnd - preStart,
@@ -507,6 +523,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
         val mappingChanged = frameCalibration != lastAppliedCalibration || calibrationContext != lastCalibrationContext
         if (mappingChanged) {
+            gazeAimAssist.reset()
             fingertipPatch.reset()
             palmTipFallback.reset()
             reacquireFrom = null
@@ -528,6 +545,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 selectedHandedness != lastPointerHandedness && !fingertipPatch.hasReference)
         val filterChanged = filterMode != lastFilterMode
         if (ownerChanged || filterChanged) {
+            gazeAimAssist.reset()
             fingertipPatch.reset()
             palmTipFallback.reset()
             reacquireFrom = null
@@ -569,6 +587,10 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         }
         val publicationState = AirRuntime.state.value
         if (inputEpoch != publicationState.inputEpoch) return
+        if (gazeInputEpoch != inputEpoch) {
+            gazeAimAssist.reset()
+            gazeInputEpoch = inputEpoch
+        }
         val pointerEpoch = publicationState.actionEpoch
         // A moving palm may carry a briefly missing index tip for cursor visibility.
         // This estimate is never fed into click, gesture, drag or calibration inputs.
@@ -669,15 +691,28 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             }
             if (tipUsable) AirRuntime.setRawPointerState(rawTip.x, rawTip.y, trusted)
             else AirRuntime.rawPointerSnapshot().let { AirRuntime.setRawPointerState(it.x, it.y, false) }
+            val display = gazeDisplay
+            val gaze = if (display != null && GazeLab.settings.value.enabled && trusted &&
+                handSelection != null && fromFallback == null && controlSafe && actionsFresh &&
+                !motionWasActive && !dragging && !partialHand) {
+                GazeLab.estimate(GazeLab.LiveContext(display, inputEpoch, pointerEpoch), SystemClock.uptimeMillis())
+            } else null
+            if (fromFallback != null) gazeAimAssist.reset()
+            // Hold the last translation during native touch. Only hand motion can
+            // move an active drag or alter the existing pinch/dispatch state.
+            val aimed = gazeAimAssist.update(candidate, timestamp, gaze,
+                hold = !trusted || dragging || service?.nativeTouchInFlight == true || (touchAllowed &&
+                    (processed.isPinchApproaching || processed.isPinchPressed || interpreter.hasPendingTap)),
+                display = display)
             val stabilized = if (dragging && pointerTouchTracking && trusted) {
                 AirRuntime.pointerInteraction = PointerInteractionPhase.DRAGGING
                 // A drag no longer uses the pickup anchor. Clearing it prevents
                 // the next open-hand frame from snapping back to the pickup point.
                 pinchPointer.reset()
                 pinchInProgress = pinchInProgress || service?.pinchDragActive == true || pinchDragRequested
-                candidate
+                aimed
             } else if (touchAllowed && processed.poseEvidence.accepted && targetTrusted) {
-                val interaction = pinchPointer.update(if (anchorProtected) refitAnchor!! else candidate,
+                val interaction = pinchPointer.update(if (anchorProtected) refitAnchor!! else aimed,
                     processed.isPinchApproaching, processed.isPinchPressed, timestamp, positionTrusted = trusted)
                 pinchInProgress = processed.isPinchApproaching || processed.isClickEngaged
                 AirRuntime.pointerInteraction = interaction.phase
@@ -694,7 +729,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 heldPoint
             } else {
                 resetPointerTouch()
-                candidate
+                aimed
             }
             fun point(p: PointerCoordinateMapper.Point) = org.json.JSONObject()
                 .put("x", DiagnosticFrameData.number(p.x)).put("y", DiagnosticFrameData.number(p.y))
@@ -995,7 +1030,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             // direct image response; filtering before mapping would stick at clipped
             // screen edges. Screen-space candidates retain their normal filtering.
             val comparison = lineageComparison.update(mappedTip, mappedTip, sampleTime, resultAgeMs = sampleAgeMs)
-            val mapped = comparison.selected(TestingTools.state.value.filterMode)
+            val mapped = gazeAimAssist.update(comparison.selected(TestingTools.state.value.filterMode),
+                sampleTime, gaze = null, display = gazeDisplay)
             AirRuntime.setRawPointerState(upright.x, upright.y, false)
             reacquireFrom = mapped
             pointerVisibility.record(mapped, now)
@@ -1010,7 +1046,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         }
         if (palmMotion != null) {
             // Action authority has already been revoked; this position is visual only.
-            val mapped = pointerMapper.map(palmMotion.x, palmMotion.y, pointerMapper.snapshot())
+            val mapped = gazeAimAssist.update(pointerMapper.map(palmMotion.x, palmMotion.y, pointerMapper.snapshot()),
+                sampledAtMs ?: lastSubmittedTimestampMs, gaze = null, display = gazeDisplay)
             AirRuntime.setRawPointerState(palmMotion.x, palmMotion.y, false)
             reacquireFrom = mapped
             AirRuntime.setPointerState(mapped.x, mapped.y, false)
@@ -1053,6 +1090,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     }
 
     private fun resetTrackingState(preserveSelection: Boolean = false, preserveOwnership: Boolean = false) {
+        gazeAimAssist.reset()
         AirRuntime.setCalibrationGesture(null)
         fingertipPatch.reset()
         palmTipFallback.reset()

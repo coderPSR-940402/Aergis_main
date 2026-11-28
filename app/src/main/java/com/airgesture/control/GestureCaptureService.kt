@@ -33,6 +33,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import com.airgesture.control.gaze.GazeDisplay
+import com.airgesture.control.gaze.GazeLab
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -74,7 +76,12 @@ class GestureCaptureService : Service(), LifecycleOwner {
         AirRuntime.gesturesEnabled = mappings.gesturesEnabled()
         AirRuntime.pointerClickingEnabled = mappings.pointerClickingEnabled()
         AergisDevLoop.start(this)
-        runCatching { visionEngine = GestureRecognitionEngine(this) }
+        runCatching {
+            visionEngine = GestureRecognitionEngine(this).apply {
+                gazeDisplay = GazeDisplay.current(this@GestureCaptureService)
+                gazeCaptureId = GazeLab.startCapture()
+            }
+        }
             .onFailure {
                 AirRuntime.visionReady = false
                 AirRuntime.visionError = it.message ?: it.javaClass.simpleName
@@ -202,6 +209,7 @@ class GestureCaptureService : Service(), LifecycleOwner {
         .getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
 
     private fun updateCameraRotation() {
+        visionEngine?.gazeDisplay = GazeDisplay.current(this)
         val useCase = analysis ?: return
         val rotation = displayRotation()
         if (useCase.targetRotation != rotation) {
@@ -228,6 +236,7 @@ class GestureCaptureService : Service(), LifecycleOwner {
             val engine = visionEngine
             visionEngine = null
             cleanupCapture("stop recognition") { engine?.stop() }
+            cleanupCapture("stop gaze") { engine?.gazeCaptureId?.let(GazeLab::stopCapture) }
             AirRuntime.visionError = null
             val processor = frameProcessor
             frameProcessor = null

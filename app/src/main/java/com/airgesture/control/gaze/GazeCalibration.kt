@@ -5,13 +5,13 @@ import kotlin.math.abs
 /** Experimental local fit; an estimate never carries click/gesture authority. */
 internal class GazeCalibration {
     data class Sample(val features: DoubleArray, val x: Double, val y: Double)
-    private var weights: Array<DoubleArray>? = null
-    private var limits: List<Pair<Double, Double>> = emptyList()
+    var model: Model? = null
+        private set
     fun fit(samples: List<Sample>): Boolean {
-        weights = null
+        model = null
         if (samples.size < 9 || samples.any { !valid(it.features) || !it.x.isFinite() || !it.y.isFinite() ||
                 it.x !in 0.0..1.0 || it.y !in 0.0..1.0 }) return false
-        limits = (0..3).map { i -> samples.minOf { it.features[i] } to samples.maxOf { it.features[i] } }
+        val limits = (0..3).map { i -> samples.minOf { it.features[i] } to samples.maxOf { it.features[i] } }
         if ((0..1).any { limits[it].second - limits[it].first < .01 }) return false
         val matrix = Array(5) { DoubleArray(7) }
         for (sample in samples) {
@@ -42,15 +42,29 @@ internal class GazeCalibration {
                 abs(candidate[1].indices.sumOf { candidate[1][it] * f[it] } - s.y))
         }
         if (error > .15) return false
-        weights = candidate; return true
+        model = Model(candidate, limits)
+        return true
     }
-    fun estimate(features: DoubleArray): Pair<Float, Float>? {
-        val w = weights ?: return null
-        if (!valid(features) || features.indices.any { features[it] !in (limits[it].first - .15)..(limits[it].second + .15) }) return null
-        val f = doubleArrayOf(1.0, *features)
-        val x = w[0].indices.sumOf { w[0][it] * f[it] }; val y = w[1].indices.sumOf { w[1][it] * f[it] }
-        if (!x.isFinite() || !y.isFinite() || x !in -.1..1.1 || y !in -.1..1.1) return null
-        return x.coerceIn(0.0, 1.0).toFloat() to y.coerceIn(0.0, 1.0).toFloat()
+    fun estimate(features: DoubleArray): Pair<Float, Float>? = model?.estimate(features)
+
+    class Model internal constructor(
+        private val weights: Array<DoubleArray>,
+        private val limits: List<Pair<Double, Double>>
+    ) {
+        fun estimate(features: DoubleArray): Pair<Float, Float>? {
+            if (!valid(features) || features.indices.any { i ->
+                    val tolerance = if (i < 2) .02 else .045
+                    features[i] !in (limits[i].first - tolerance)..(limits[i].second + tolerance)
+                }) return null
+            val f = doubleArrayOf(1.0, *features)
+            val x = weights[0].indices.sumOf { weights[0][it] * f[it] }
+            val y = weights[1].indices.sumOf { weights[1][it] * f[it] }
+            if (!x.isFinite() || !y.isFinite() || x !in 0.0..1.0 || y !in 0.0..1.0) return null
+            return x.toFloat() to y.toFloat()
+        }
     }
-    private fun valid(features: DoubleArray) = features.size == 4 && features.all { it.isFinite() }
+
+    private companion object {
+        fun valid(features: DoubleArray) = features.size == 4 && features.all { it.isFinite() }
+    }
 }

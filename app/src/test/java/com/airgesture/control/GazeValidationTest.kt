@@ -77,4 +77,13 @@ class GazeValidationTest {
         assertNull(summary.worstIndex)
     }
 
+    @Test fun assistRequiresAllHeldOutTargetsAndAcceptableMedianAndWorstError() {
+        fun error(percent: Double) = GazeValidation.Error(percent, 0.0, 0.0, 0.0)
+        val acceptable = List(9) { error(4.0) }
+        org.junit.Assert.assertTrue(GazeValidation.passesAssistCheck(acceptable))
+        org.junit.Assert.assertFalse(GazeValidation.passesAssistCheck(acceptable.take(8) + null))
+        org.junit.Assert.assertFalse(GazeValidation.passesAssistCheck(acceptable.take(8) + error(10.1)))
+        org.junit.Assert.assertFalse(GazeValidation.passesAssistCheck(List(9) { error(5.1) }))
+    }
+
 }

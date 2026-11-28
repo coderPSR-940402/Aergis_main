@@ -1,11 +1,16 @@
 package com.airgesture.control
 
 import android.content.Context
+import android.os.SystemClock
+import com.airgesture.control.gaze.GazeCalibration
+import com.airgesture.control.gaze.GazeDisplay
+import com.airgesture.control.gaze.GazeLab
 import com.google.mediapipe.formats.proto.ClassificationProto
 import com.google.mediapipe.formats.proto.LandmarkProto
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.vision.gesturerecognizer.GestureRecognizerResult
 import java.nio.ByteBuffer
+import java.time.Duration
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -40,6 +46,7 @@ class PartialHandFallbackIntegrationTest {
     @After
     fun tearDown() {
         engine.close()
+        GazeLab.clearCalibration()
         AirRuntime.controlMode = ControlMode.OFF
         AirRuntime.pointerEnabled = true
         AirRuntime.pointerClickingEnabled = true
@@ -110,6 +117,69 @@ class PartialHandFallbackIntegrationTest {
             abs(after.x - before.x) > 0.005f
         )
         assertEquals(PointerInteractionPhase.IDLE, AirRuntime.pointerInteraction)
+    }
+
+    @Test
+    fun liveGazeUsesExistingPointerAndCannotReplaceVisibleFingertipOrAuthorizeTouch() {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        val frame = textureFrame(shiftX = 0)
+        val pose = hand()
+        setPixels(frame)
+        for (time in 1_000L..1_200L step 25L) publish(pose, time)
+        val handOnly = AirRuntime.pointerSnapshot()
+        assertTrue(handOnly.tracking)
+
+        val display = GazeDisplay(1000, 1600, 0)
+        val fit = GazeCalibration()
+        val samples = listOf(.1, .5, .9).flatMap { x -> listOf(.1, .5, .9).map { y ->
+            GazeCalibration.Sample(doubleArrayOf(x, y, 0.0, 0.0), x, y)
+        } }
+        assertTrue(fit.fit(samples))
+        engine.gazeDisplay = display
+        GazeLab.saveCalibration(display, requireNotNull(fit.model))
+        GazeLab.setEnabled(true)
+        val state = AirRuntime.state.value
+        val context = GazeLab.LiveContext(display, state.inputEpoch, state.actionEpoch)
+        // Replay at the face worker's normal result boundary, without invoking native inference.
+        GazeLab::class.java.getDeclaredMethod("setLiveContext", GazeLab.LiveContext::class.java)
+            .apply { isAccessible = true }.invoke(GazeLab, context)
+        val generation = GazeLab::class.java.getDeclaredField("generation")
+            .apply { isAccessible = true }.getLong(GazeLab)
+        val receive = GazeLab::class.java.getDeclaredMethod("receive",
+            java.lang.Long.TYPE, GazeLab.Observation::class.java).apply { isAccessible = true }
+        val intended = (handOnly.x + .05f).toDouble()
+        val features = doubleArrayOf(intended, handOnly.y.toDouble(), 0.0, 0.0)
+        val now = SystemClock.uptimeMillis()
+        for (exposure in listOf(now - 150L, now))
+            receive.invoke(GazeLab, generation, GazeLab.Observation(features, exposure, "Replay"))
+        for (time in 1_225L..1_450L step 25L) publish(pose, time)
+
+        val corrected = AirRuntime.pointerSnapshot()
+        assertTrue(corrected.tracking)
+        assertTrue("A nearby gaze estimate should help steady aim",
+            corrected.x - handOnly.x in .017f..0.021f)
+        val interpreter = GestureRecognitionEngine::class.java.getDeclaredField("interpreter")
+            .apply { isAccessible = true }.get(engine) as GestureInterpreter
+        assertFalse(interpreter.hasPendingTap)
+
+        setPixels(textureFrame(shiftX = 3))
+        publish(emptyList(), 1_475L)
+        val recoveredTip = AirRuntime.pointerSnapshot()
+        assertEquals(PointerFeedback.COASTING, AirRuntime.pointerFeedback)
+        assertFalse(recoveredTip.tracking)
+        assertTrue(abs(recoveredTip.x - corrected.x) > .008f)
+        assertFalse(interpreter.hasPendingTap)
+        assertEquals(PointerInteractionPhase.IDLE, AirRuntime.pointerInteraction)
+        // Consecutive image-only frames revoke actions independently of the visual fade.
+        // A stationary fingertip must not jump to the unassisted position on frame two.
+        for (time in 1_500L..1_675L step 25L) {
+            setPixels(textureFrame(shiftX = 3))
+            val before = AirRuntime.pointerX
+            publish(emptyList(), time)
+            assertEquals(PointerFeedback.COASTING, AirRuntime.pointerFeedback)
+            assertTrue(abs(AirRuntime.pointerX - before) <= .003f)
+            assertFalse(interpreter.hasPendingTap)
+        }
     }
 
     private fun setPixels(frame: RgbaFrameData) {

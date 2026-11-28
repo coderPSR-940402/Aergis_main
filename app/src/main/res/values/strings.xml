@@ -323,6 +323,10 @@
     <string name="action_previous_item">Previous screen item</string>
     <string name="action_select_item">Select highlighted item</string>
     <string name="gaze_lab">Gaze Lab (experimental)</string>
+    <string name="gaze_assist">Gaze assist</string>
+    <string name="gaze_assist_calibrate">Complete and validate a calibration to enable assist.</string>
+    <string name="gaze_assist_display">Return to the calibrated orientation or recalibrate for this display.</string>
+    <string name="gaze_assist_armed">Available when the pointer is armed. Recalibrate after restarting Aergis.</string>
     <string name="navigation_gesture_help">With pointer off, map Double finger gun Up/Down to Scroll Up/Down and Left/Right to Swipe Left/Right. Map distinct poses to Next screen item, Previous screen item and Select highlighted item. Yellow outlines mark exposed clickable controls. New poses are disabled until mapped; keep a neutral interval between commands.</string>
     <string name="pose_gun_help">Extend thumb and index for Finger gun; extend thumb, index and middle for Double finger gun. Fold ring and little fingers. Direction follows the screen; avoid diagonals. Existing generic mappings remain unless a directional mapping is assigned.</string>
     <string name="action_toggle_pointer">Toggle precision pointer</string>

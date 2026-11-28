@@ -102,7 +102,7 @@ A gesture away.</string>
     <string name="product_filter_advanced">Experimental filter comparison</string>
     <string name="product_filter_advanced_help">Changing this diagnostic filter changes pointer output. It does not modify your gesture assignments.</string>
     <string name="product_about_help">Aergis translates deliberate hand poses and camera-observed hand movements into Android actions. Gesture control comes first; the pointer is an optional precision tool.</string>
-    <string name="product_gaze_help">Experimental gaze remains a separate lab. It is not part of gesture control or a production input guarantee.</string>
+    <string name="product_gaze_help">Experimental gaze assist can help steady your hand aim. Your hand still controls the pointer, clicks and drags.</string>
     <string name="product_action_stopped">Camera off</string>
     <string name="product_action_disabled">Controls unavailable</string>
     <string name="product_action_disarmed">Controls off</string>

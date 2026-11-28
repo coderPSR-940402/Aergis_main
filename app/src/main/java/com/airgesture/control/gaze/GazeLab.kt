@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Process
 import android.os.SystemClock
 import com.airgesture.control.CameraCoordinateTransform
+import com.airgesture.control.PointerCoordinateMapper.Point
 import com.airgesture.control.RgbaFrameData
 import com.google.mediapipe.framework.image.ByteBufferImageBuilder
 import com.google.mediapipe.framework.image.MPImage
@@ -12,44 +13,173 @@ import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import java.nio.ByteBuffer
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.hypot
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/** Disabled unless the visible lab owns a worker. No path to pointer or action dispatch. */
+/** Opt-in consumers of copied frames from the app's one hand-camera session. */
 internal object GazeLab {
     data class Observation(val features: DoubleArray?, val uptimeMs: Long, val message: String)
-    @Volatile private var worker: Worker? = null
-    fun start(context: Context, listener: (Observation) -> Unit) {
-        stop(); worker = Worker(context.applicationContext, listener)
-    }
-    fun stop() { val previous = worker; worker = null; previous?.close() }
-    fun offer(frame: RgbaFrameData, timestamp: Long, frameAgeMs: Long) { worker?.offer(frame, timestamp, frameAgeMs) }
+    data class Settings(val display: GazeDisplay? = null, val enabled: Boolean = false)
+    data class LiveContext(val display: GazeDisplay, val inputEpoch: Long, val actionEpoch: Long)
 
-    private class Worker(val context: Context, val listener: (Observation) -> Unit) {
-        val busy = AtomicBoolean(false)
-        @Volatile var closed = false
-        var lastOffered = -1L
-        var model: FaceLandmarker? = null
-        val executor = Executors.newSingleThreadExecutor { task ->
-            Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); task.run() }, "AergisGazeLab")
+    private val mutableSettings = MutableStateFlow(Settings())
+    val settings = mutableSettings.asStateFlow()
+    private var model: GazeCalibration.Model? = null
+    @Volatile private var listener: ((Observation) -> Unit)? = null
+    private var worker: Worker? = null
+    private var liveContext: LiveContext? = null
+    private var generation = 0L
+    private var lastCaptureId = 0L
+    private var captureId: Long? = null
+    private val signal = LiveGazeSignal()
+
+    // Retired models close in order on the same thread, including rapid lab/live transitions.
+    private val executor = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+        Thread({
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+            task.run()
+        }, "AergisGaze")
+    }.apply { allowCoreThreadTimeOut(true) }
+
+    @Synchronized fun saveCalibration(display: GazeDisplay, candidate: GazeCalibration.Model) {
+        model = candidate
+        mutableSettings.value = Settings(display)
+        clearLive()
+    }
+
+    @Synchronized fun clearCalibration() {
+        model = null
+        mutableSettings.value = Settings()
+        clearLive()
+    }
+
+    @Synchronized fun setEnabled(enabled: Boolean) {
+        val previous = mutableSettings.value
+        if (previous.display == null || previous.enabled == enabled) return
+        mutableSettings.value = previous.copy(enabled = enabled)
+        clearLive()
+    }
+
+    @Synchronized fun startLab(onObservation: (Observation) -> Unit) {
+        listener = onObservation
+        clearLive()
+    }
+
+    @Synchronized fun stopLab() {
+        listener = null
+        clearLive()
+    }
+
+    @Synchronized fun startCapture(): Long {
+        stopCapture(captureId)
+        return (++lastCaptureId).also { captureId = it }
+    }
+
+    @Synchronized fun stopCapture(id: Long?) {
+        if (captureId == null || captureId != id) return
+        captureId = null
+        setLiveContext(null)
+        generation++
+        retireWorker()
+    }
+
+    @Synchronized fun estimate(context: LiveContext, now: Long): Point? {
+        if (context != liveContext) return null
+        return signal.estimate(now)
+    }
+
+    fun offer(id: Long, context: Context, frame: RgbaFrameData, timestamp: Long, ageMs: Long, live: LiveContext?) {
+        if (listener == null && !settings.value.enabled) return
+        val session = synchronized(this) {
+            if (captureId != id) return
+            val settings = mutableSettings.value
+            val activeLive = live?.takeIf { listener == null && settings.enabled && settings.display == it.display }
+            setLiveContext(activeLive)
+            val lab = listener != null
+            if ((!lab && activeLive == null) || (!lab && ageMs !in 0L..120L)) return
+            val activeWorker = worker ?: Worker(context.applicationContext).also { worker = it }
+            val token = generation
+            Triple(activeWorker, token, if (lab) 100L else 150L)
         }
-        fun offer(frame: RgbaFrameData, timestamp: Long, frameAgeMs: Long) {
-            val capturedAt = GazeSampleClock.capturedAt(SystemClock.uptimeMillis(), frameAgeMs) ?: return
-            if (closed || timestamp <= lastOffered || (lastOffered >= 0 && timestamp - lastOffered < 100L) || !busy.compareAndSet(false, true)) return
+        session.first.offer(frame, timestamp, ageMs, session.second, session.third)
+    }
+
+    private fun receive(token: Long, observation: Observation) {
+        val callback = synchronized(this) {
+            if (token != generation) return
+            val active = liveContext
+            if (active != null) {
+                val point = observation.features?.let { model?.estimate(it) }?.let { Point(it.first, it.second) }
+                signal.accept(point, observation.uptimeMs, active.display)
+            }
+            listener
+        }
+        callback?.invoke(observation)
+    }
+
+    private fun clearLive() {
+        setLiveContext(null)
+        generation++
+        if (listener == null) retireWorker()
+    }
+
+    private fun setLiveContext(context: LiveContext?) {
+        if (context == liveContext) return
+        liveContext = context
+        signal.clear()
+        generation++
+        if (context == null && listener == null) retireWorker()
+    }
+
+    private fun retireWorker() {
+        val previous = worker
+        worker = null
+        previous?.close()
+    }
+
+    private class Worker(val context: Context) {
+        private val busy = AtomicBoolean(false)
+        @Volatile private var closed = false
+        @Volatile private var retryAt = 0L
+        private var lastOffered = -1L
+        private var copyBuffer: ByteBuffer? = null
+        private var model: FaceLandmarker? = null
+
+        fun offer(frame: RgbaFrameData, timestamp: Long, frameAgeMs: Long, token: Long, cadenceMs: Long) {
+            val now = SystemClock.uptimeMillis()
+            val capturedAt = GazeSampleClock.capturedAt(now, frameAgeMs) ?: return
+            if (closed || now < retryAt || timestamp <= lastOffered ||
+                (lastOffered >= 0 && timestamp - lastOffered < cadenceMs) || !busy.compareAndSet(false, true)) return
             lastOffered = timestamp
-            // Own a small immutable copy before the hand pipeline releases/reuses its frame.
-            val width = minOf(256, frame.width)
-            val height = (frame.height * width / frame.width).coerceAtLeast(1)
-            val bytes = ByteArray(width * height * 4)
+            // Reuse one owned copy. It cannot be written while native inference holds it.
+            val longest = maxOf(frame.width, frame.height, 256)
+            val width = (frame.width * 256 / longest).coerceAtLeast(1)
+            val height = (frame.height * 256 / longest).coerceAtLeast(1)
+            val rotation = frame.rotationDegrees
+            val size = width * height * 4
+            val copy = copyBuffer?.takeIf { it.capacity() == size }
+                ?: ByteBuffer.allocateDirect(size).also { copyBuffer = it }
             try {
-                for (y in 0 until height) for (x in 0 until width) {
-                    val source = (y * frame.height / height) * frame.rowStride + (x * frame.width / width) * frame.pixelStride
-                    val target = (y * width + x) * 4
-                    for (c in 0..3) bytes[target + c] = frame.buffer.get(source + c)
+                copy.clear()
+                copy.order(frame.buffer.order())
+                for (y in 0 until height) {
+                    val row = (y * frame.height / height) * frame.rowStride
+                    for (x in 0 until width) {
+                        val source = row + (x * frame.width / width) * frame.pixelStride
+                        copy.putInt(frame.buffer.getInt(source))
+                    }
                 }
-            } catch (_: RuntimeException) { busy.set(false); return }
-            try { executor.execute {
+                copy.rewind()
+            } catch (_: RuntimeException) {
+                busy.set(false)
+                return
+            }
+            executor.execute {
                 try {
                     if (closed) return@execute
                     val task = model ?: FaceLandmarker.createFromOptions(context,
@@ -58,12 +188,12 @@ internal object GazeLab {
                             .setRunningMode(RunningMode.VIDEO).setNumFaces(1)
                             .setMinFaceDetectionConfidence(.65f).setMinFacePresenceConfidence(.65f)
                             .setMinTrackingConfidence(.65f).build()).also { model = it }
-                    val image = ByteBufferImageBuilder(ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }, width, height, MPImage.IMAGE_FORMAT_RGBA).build()
+                    val image = ByteBufferImageBuilder(copy, width, height, MPImage.IMAGE_FORMAT_RGBA).build()
                     val result = try { task.detectForVideo(image, ImageProcessingOptions.builder()
-                        .setRotationDegrees(frame.rotationDegrees).build(), timestamp) } finally { image.close() }
+                        .setRotationDegrees(rotation).build(), timestamp) } finally { image.close() }
                     val faces = result.faceLandmarks()
                     val points = faces.singleOrNull()?.map {
-                        CameraCoordinateTransform.toUpright(it.x(), it.y(), it.z(), frame.rotationDegrees)
+                        CameraCoordinateTransform.toUpright(it.x(), it.y(), it.z(), rotation)
                     }
                     val features = if (points != null && points.size >= 478) {
                         fun eye(a: Int, b: Int, iris: Int, top: Int, bottom: Int): Pair<Double, Double>? {
@@ -81,17 +211,24 @@ internal object GazeLab {
                             points[1].x.toDouble(), points[1].y.toDouble()).takeIf { f -> f.all { it.isFinite() } }
                     } else null
                     if (!closed && SystemClock.uptimeMillis()-capturedAt <= 350L)
-                        listener(Observation(features, capturedAt, if (features == null) "Face/eyes unavailable" else "Eyes detected"))
-                    else if (!closed) listener(Observation(null, capturedAt, "Gaze sample stale"))
-                } catch (_: RuntimeException) {
-                    if (!closed) listener(Observation(null, capturedAt, "Gaze model unavailable; hand control unaffected"))
-                } finally { busy.set(false) }
-            } } catch (_: java.util.concurrent.RejectedExecutionException) { busy.set(false) }
+                        receive(token, Observation(features, capturedAt, if (features == null) "Face/eyes unavailable" else "Eyes detected"))
+                    else if (!closed) receive(token, Observation(null, capturedAt, "Gaze sample stale"))
+                } catch (failure: Throwable) {
+                    if (failure !is RuntimeException && failure !is LinkageError) throw failure
+                    retryAt = SystemClock.uptimeMillis() + 2000L
+                    if (!closed) receive(token, Observation(null, capturedAt, "Gaze model unavailable. Hand control remains available."))
+                } finally {
+                    busy.set(false)
+                }
+            }
         }
+
         fun close() {
             closed = true
-            executor.execute { model?.close(); model = null }
-            executor.shutdown()
+            executor.execute {
+                runCatching { model?.close() }
+                model = null
+            }
         }
     }
 }
