@@ -204,6 +204,26 @@ class TestingToolsRegressionTest {
         }
     }
 
+    @Test
+    fun recordingRetentionRemovesExpiredAndOldestEntriesButProtectsActiveSession() {
+        val root = java.nio.file.Files.createTempDirectory("recording-retention").toFile()
+        try {
+            val now = System.currentTimeMillis()
+            val active = File(root, "active").apply { mkdirs(); File(this, "frames.jsonl").writeText("{}\n") }
+            val expired = File(root, "expired").apply { mkdirs(); File(this, "frames.jsonl").writeText("{}\n") }
+            val recent = File(root, "recent").apply { mkdirs(); File(this, "frames.jsonl").writeText("{}\n") }
+            active.setLastModified(now - RecordingLibrary.MAX_AGE_MS - 1)
+            expired.setLastModified(now - RecordingLibrary.MAX_AGE_MS - 1)
+            recent.setLastModified(now)
+
+            RecordingLibrary.enforceRetention(root, active, now)
+
+            assertTrue("Active recordings must never be deleted", active.exists())
+            assertFalse("Expired recordings should be removed", expired.exists())
+            assertTrue(recent.exists())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun comparisonRunsSplitAtMissingFramesAndEveryContextReset() {
         val changes = listOf("filterMode" to "VC49", "commandOwnerId" to "new-owner", "calibration" to "new",
             "actionEpoch" to 2, "rotation" to 90, "ownerChanged" to true, "timestampMs" to 1500L,

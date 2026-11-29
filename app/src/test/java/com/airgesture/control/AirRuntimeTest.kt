@@ -62,6 +62,15 @@ class AirRuntimeTest {
         AirRuntime.pointerEnabled = true
     }
 
+    @Test
+    fun visionFailureRevokesGestureAuthorityWhenPointerIsDisabled() {
+        AirRuntime.pointerEnabled = false
+        val before = AirRuntime.actionEpoch
+        AirRuntime.revokeVisionAuthority()
+        assertTrue("Vision failure must invalidate queued gesture actions", AirRuntime.actionEpoch > before)
+        AirRuntime.pointerEnabled = true
+    }
+
     @Test fun briefVisionLossRevokesQueuedActionsButKeepsSelectionAuthority() {
         val before = AirRuntime.state.value
         AirRuntime.invalidatePendingActions(clearSelection = false)
@@ -201,4 +210,3 @@ class AirRuntimeTest {
         AirRuntime.setPointerState(0f, 0f, tracking = false)
     }
 }
-

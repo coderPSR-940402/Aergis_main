@@ -195,6 +195,12 @@ object AirRuntime {
         _state.update { it.advanceAuthority(clearSelection, invalidateFrames) }
     }
 
+    /** Revokes actions authorized by vision before a model or camera failure. */
+    internal fun revokeVisionAuthority() {
+        // Gesture-only control must fail closed even when pointer tracking is disabled.
+        invalidatePendingActions()
+    }
+
     var pointerFeedback: PointerFeedback
         get() = state.value.pointerFeedback
         set(value) = _state.update { it.copy(pointerFeedback = value) }

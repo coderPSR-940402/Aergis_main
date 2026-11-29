@@ -231,7 +231,10 @@ internal object TestingTools {
             runCatching {
                 current.droppedRecords = dropped.get()
                 current.imageFailures = imageFailures.get()
-                current.finish(endedAt) to RecordingLibrary.list(current.directory.parentFile!!)
+                val root = current.directory.parentFile!!
+                val export = current.finish(endedAt)
+                RecordingLibrary.enforceRetention(root)
+                export to RecordingLibrary.list(root)
             }.onSuccess { (export, recordings) ->
                 synchronized(lock) {
                     failedSession = null

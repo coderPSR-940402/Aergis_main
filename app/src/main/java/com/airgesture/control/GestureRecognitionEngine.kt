@@ -282,6 +282,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 if (!closed.get()) {
                     AirRuntime.visionError = diagnosticError
                     AirRuntime.visionReady = false
+                    AirRuntime.revokeVisionAuthority()
                     resetTrackingState()
                 }
             }
