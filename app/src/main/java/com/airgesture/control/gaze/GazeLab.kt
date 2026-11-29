@@ -3,6 +3,7 @@ package com.airgesture.control.gaze
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
+import com.airgesture.control.AirRuntime
 import com.airgesture.control.CameraCoordinateTransform
 import com.airgesture.control.PointerCoordinateMapper.Point
 import com.airgesture.control.RgbaFrameData
@@ -36,6 +37,7 @@ internal object GazeLab {
     private var generation = 0L
     private var lastCaptureId = 0L
     private var captureId: Long? = null
+    private var lastTrackedAt: Long? = null
     private val signal = LiveGazeSignal()
 
     // Retired models close in order on the same thread, including rapid lab/live transitions.
@@ -93,20 +95,42 @@ internal object GazeLab {
         return signal.estimate(now)
     }
 
-    fun offer(id: Long, context: Context, frame: RgbaFrameData, timestamp: Long, ageMs: Long, live: LiveContext?) {
+    fun offer(id: Long, context: Context, frame: RgbaFrameData, timestamp: Long, ageMs: Long,
+        live: LiveContext?, handTracking: Boolean) {
         if (listener == null && !settings.value.enabled) return
         val session = synchronized(this) {
             if (captureId != id) return
             val settings = mutableSettings.value
             val activeLive = live?.takeIf { listener == null && settings.enabled && settings.display == it.display }
-            setLiveContext(activeLive)
+            setLiveContext(activeLive.takeIf { handTracking })
             val lab = listener != null
-            if ((!lab && activeLive == null) || (!lab && ageMs !in 0L..120L)) return
+            if (!lab && activeLive == null) {
+                retireWorker()
+                return
+            }
+            // Keep an armed worker warm through brief hand dropout. Clearing its
+            // context rejects in-flight results and stops copies until recovery.
+            if (!lab && !handTracking) {
+                if (lastTrackedAt?.let { timestamp - it >= 1_000L } == true) retireWorker()
+                return
+            }
+            if (!lab) {
+                lastTrackedAt = timestamp
+                if (ageMs !in 0L..120L) return
+            }
             val activeWorker = worker ?: Worker(context.applicationContext).also { worker = it }
             val token = generation
             Triple(activeWorker, token, if (lab) 100L else 150L)
         }
         session.first.offer(frame, timestamp, ageMs, session.second, session.third)
+    }
+
+    @Synchronized private fun mayStartWork(token: Long): Boolean {
+        if (token != generation) return false
+        val active = liveContext ?: return listener != null
+        val runtime = AirRuntime.state.value
+        return runtime.cameraReady && runtime.inputEpoch == active.inputEpoch &&
+            runtime.actionEpoch == active.actionEpoch
     }
 
     private fun receive(token: Long, observation: Observation) {
@@ -133,10 +157,10 @@ internal object GazeLab {
         liveContext = context
         signal.clear()
         generation++
-        if (context == null && listener == null) retireWorker()
     }
 
     private fun retireWorker() {
+        lastTrackedAt = null
         val previous = worker
         worker = null
         previous?.close()
@@ -181,7 +205,7 @@ internal object GazeLab {
             }
             executor.execute {
                 try {
-                    if (closed) return@execute
+                    if (closed || !mayStartWork(token)) return@execute
                     val task = model ?: FaceLandmarker.createFromOptions(context,
                         FaceLandmarker.FaceLandmarkerOptions.builder()
                             .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())

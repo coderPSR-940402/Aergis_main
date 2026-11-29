@@ -234,12 +234,12 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 val gazeCapture = gazeCaptureId
                 if (!closed.get() && gazeCapture != null && frame.inputEpoch == gazeState.inputEpoch) {
                     val display = gazeDisplay
-                    val live = if (display != null && GazeLab.settings.value.enabled && gazeState.pointerTracking &&
+                    val live = if (display != null && GazeLab.settings.value.enabled &&
                         gazeState.pointerEnabled && gazeState.controlMode == ControlMode.ARMED &&
                         gazeState.foregroundContext.safety == ForegroundSafety.SAFE) {
                         GazeLab.LiveContext(display, frame.inputEpoch, gazeState.actionEpoch)
                     } else null
-                    GazeLab.offer(gazeCapture, context, image, timestamp, frameAge(), live)
+                    GazeLab.offer(gazeCapture, context, image, timestamp, frameAge(), live, gazeState.pointerTracking)
                 }
                 val publishEnd = SystemClock.uptimeMillis()
                 lastPipelineAgeMs = frameAge().coerceAtLeast(0L)

@@ -156,7 +156,7 @@ class GazeLabActivity : ComponentActivity() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text("GAZE LAB", color = AergisColors.Yellow, style = AergisType.Brand)
-                    Text("Eyes aim. Gestures remain in control.", color = AergisColors.Muted,
+                    Text("Calibrate gaze to steady hand aim.", color = AergisColors.Muted,
                         style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(onClick = ::finish) { Text("Back") }
@@ -210,8 +210,8 @@ class GazeLabActivity : ComponentActivity() {
                 AergisButton({ resetLab() }, Modifier.weight(1f)) { Text("Restart calibration") }
                 AergisButton(::finish, Modifier.weight(1f)) { Text("Leave lab") }
             }
-            Text("Your hand controls movement and gestures. Calibration lasts for this app session. " +
-                "Face frames stay on this device and are never saved.",
+            Text("Your hand controls movement and gestures. Calibration lasts for this session. " +
+                "Active diagnostics recordings can save camera samples.",
                 color = AergisColors.Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
