@@ -6,6 +6,7 @@ import android.os.SystemClock
 import com.airgesture.control.AirRuntime
 import com.airgesture.control.CameraCoordinateTransform
 import com.airgesture.control.PointerCoordinateMapper.Point
+import com.airgesture.control.R
 import com.airgesture.control.RgbaFrameData
 import com.google.mediapipe.framework.image.ByteBufferImageBuilder
 import com.google.mediapipe.framework.image.MPImage
@@ -235,12 +236,14 @@ internal object GazeLab {
                             points[1].x.toDouble(), points[1].y.toDouble()).takeIf { f -> f.all { it.isFinite() } }
                     } else null
                     if (!closed && SystemClock.uptimeMillis()-capturedAt <= 350L)
-                        receive(token, Observation(features, capturedAt, if (features == null) "Face/eyes unavailable" else "Eyes detected"))
-                    else if (!closed) receive(token, Observation(null, capturedAt, "Gaze sample stale"))
+                        receive(token, Observation(features, capturedAt,
+                            context.getString(if (features == null) R.string.gaze_face_unavailable else R.string.gaze_eyes_detected)))
+                    else if (!closed) receive(token, Observation(null, capturedAt, context.getString(R.string.gaze_sample_stale)))
                 } catch (failure: Throwable) {
                     if (failure !is RuntimeException && failure !is LinkageError) throw failure
                     retryAt = SystemClock.uptimeMillis() + 2000L
-                    if (!closed) receive(token, Observation(null, capturedAt, "Gaze model unavailable. Hand control remains available."))
+                    if (!closed) receive(token, Observation(null, capturedAt,
+                        context.getString(R.string.gaze_model_unavailable)))
                 } finally {
                     busy.set(false)
                 }

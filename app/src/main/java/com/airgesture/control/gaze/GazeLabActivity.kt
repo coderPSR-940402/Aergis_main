@@ -22,6 +22,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -53,7 +57,7 @@ class GazeLabActivity : ComponentActivity() {
     private var calibrationFailed by mutableStateOf(false)
     private var automatic by mutableStateOf(true)
     private var estimate by mutableStateOf<Pair<Float, Float>?>(null)
-    private var statusText by mutableStateOf("Start camera capture and look at the yellow target.")
+    private var statusText by mutableStateOf("")
     private var observedCount by mutableIntStateOf(0)
     private var resultText by mutableStateOf<String?>(null)
     private var cameraStarted by mutableStateOf(false)
@@ -72,7 +76,7 @@ class GazeLabActivity : ComponentActivity() {
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted
         if (granted) startCamera()
-        else statusText = "Camera permission denied. Allow it to calibrate gaze assist."
+        else statusText = getString(R.string.gaze_camera_permission_denied)
     }
 
     private val staleGuard = object : Runnable {
@@ -85,7 +89,7 @@ class GazeLabActivity : ComponentActivity() {
                 clearRecent()
                 if (!complete && !showExisting && !calibrationFailed) {
                     if (samples.isNotEmpty()) resetLab(clearSaved = false)
-                    statusText = "Camera interrupted. Restart it to calibrate."
+                    statusText = getString(R.string.gaze_camera_interrupted)
                 }
             }
             if (ready) {
@@ -93,14 +97,14 @@ class GazeLabActivity : ComponentActivity() {
                 cameraStarted = true
             } else if (cameraRequestedAt?.let { now - it > 5_000L } == true) {
                 cameraRequestedAt = null
-                statusText = "Camera unavailable. Check that the front camera is free and try again."
+                statusText = getString(R.string.gaze_camera_unavailable)
             }
             if (ready && now - lastSample > 350L) {
                 estimate = null
                 recent.clear()
                 observedCount = 0
                 if (!complete && !showExisting && !calibrationFailed && lastSample > 0L)
-                    statusText = "Waiting for fresh eye samples. Keep your face in view."
+                    statusText = getString(R.string.gaze_waiting_for_samples)
                 canvasView.invalidate()
             }
             canvasView.postDelayed(this, 150L)
@@ -113,7 +117,8 @@ class GazeLabActivity : ComponentActivity() {
         AirRuntime.controlMode = ControlMode.READY
         cameraStarted = AirRuntime.running && AirRuntime.cameraReady
         showExisting = GazeLab.settings.value.display?.let { it == GazeDisplay.current(this) } == true
-        if (showExisting) statusText = "Your calibration is available for this session."
+        statusText = if (showExisting) getString(R.string.gaze_existing_calibration)
+            else getString(R.string.gaze_start_guidance)
         canvasView = object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
@@ -155,63 +160,86 @@ class GazeLabActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text("GAZE LAB", color = AergisColors.Yellow, style = AergisType.Brand)
-                    Text("Calibrate gaze to steady hand aim.", color = AergisColors.Muted,
+                    Text(stringResource(R.string.gaze_lab_title), color = AergisColors.Yellow, style = AergisType.Brand)
+                    Text(stringResource(R.string.gaze_lab_subtitle), color = AergisColors.Muted,
                         style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = ::finish) { Text("Back") }
+                TextButton(onClick = ::finish) { Text(stringResource(R.string.gaze_back)) }
             }
-            AergisStatusChip(when {
-                showExisting -> "Calibrated"
-                calibrationFailed -> "Calibration needs a restart"
-                complete -> "Validation complete"
-                calibrated -> "Validation " + (validationIndex + 1) + "/" + validationTargets.size
-                else -> "Calibration " + (calibrationCount + 1) + "/9"
-            }, if (complete) AergisColors.Success else AergisColors.Purple)
+            val phase = when {
+                showExisting -> stringResource(R.string.gaze_status_calibrated)
+                calibrationFailed -> stringResource(R.string.gaze_status_restart)
+                complete -> stringResource(R.string.gaze_status_validation_complete)
+                calibrated -> stringResource(R.string.gaze_status_validation, validationIndex + 1, validationTargets.size)
+                else -> stringResource(R.string.gaze_status_calibration, calibrationCount + 1, targets.size)
+            }
+            AergisStatusChip(phase, if (complete) AergisColors.Success else AergisColors.Purple)
             Text(statusText, style = MaterialTheme.typography.bodyMedium, color = AergisColors.Text)
             if (!cameraStarted && !complete && !showExisting && !calibrationFailed) {
                 AergisButton(::startCamera, Modifier.fillMaxWidth(),
                     enabled = cameraRequestedAt == null, primary = true) {
-                    Text(if (cameraRequestedAt == null) "Start camera for Gaze Lab" else "Starting camera…")
+                    Text(stringResource(if (cameraRequestedAt == null) R.string.gaze_start_camera else R.string.gaze_starting_camera))
                 }
-                if (permissionDenied) TextButton(onClick = ::openCameraSettings) { Text("Open app settings") }
+                if (permissionDenied) TextButton(onClick = ::openCameraSettings) {
+                    Text(stringResource(R.string.gaze_open_app_settings))
+                }
             }
+            val canvasTarget = when {
+                showExisting -> stringResource(R.string.gaze_canvas_existing)
+                calibrationFailed -> stringResource(R.string.gaze_canvas_restart)
+                calibrated -> validationTargets.getOrNull(validationIndex)?.label
+                    ?: stringResource(R.string.gaze_canvas_complete)
+                else -> stringResource(R.string.gaze_target_number, calibrationCount + 1, targets.size)
+            }
+            val canvasState = stringResource(
+                R.string.gaze_canvas_state,
+                phase,
+                canvasTarget,
+                observedCount,
+                if (estimate == null) stringResource(R.string.gaze_estimate_unavailable)
+                else stringResource(R.string.gaze_estimate_available)
+            )
+            val canvasDescription = stringResource(R.string.gaze_canvas_description)
             Surface(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 shape = AergisShapes.Card, color = AergisColors.Deep,
                 border = BorderStroke(1.dp, AergisColors.Outline)
             ) {
-                AndroidView(factory = { canvasView }, modifier = Modifier.fillMaxSize())
+                AndroidView(
+                    factory = { canvasView },
+                    modifier = Modifier.fillMaxSize().semantics {
+                        contentDescription = canvasDescription
+                        stateDescription = canvasState
+                    }
+                )
             }
             if (complete) {
-                Text(resultText ?: "Validation completed", color = AergisColors.Cyan,
+                Text(resultText ?: stringResource(R.string.gaze_validation_completed), color = AergisColors.Cyan,
                     style = MaterialTheme.typography.bodyMedium)
                 AergisButton(::copyResults, Modifier.fillMaxWidth(), primary = true) {
-                    Text("Copy accuracy report")
+                    Text(stringResource(R.string.gaze_copy_report))
                 }
             } else if (!showExisting && !calibrationFailed) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AergisButton({ capture(manual = true) }, Modifier.weight(1f), enabled = cameraStarted) {
-                        Text(if (calibrated) "Validate point" else "Capture target")
+                        Text(stringResource(if (calibrated) R.string.gaze_validate_point else R.string.gaze_capture_target))
                     }
                     AergisButton({ automatic = !automatic }, Modifier.weight(1f)) {
-                        Text(if (automatic) "Auto: ON" else "Auto: OFF")
+                        Text(stringResource(if (automatic) R.string.gaze_auto_on else R.string.gaze_auto_off))
                     }
                 }
-                Text("Fresh stable eye frames: " + observedCount + "/5. " +
-                    "Auto capture waits for a steady gaze. Yellow is the target, cyan is the estimate.",
+                Text(stringResource(R.string.gaze_sample_guidance, observedCount),
                     color = AergisColors.Muted, style = MaterialTheme.typography.bodySmall)
             }
             if (canEnable) {
-                AergisSettingRow("Gaze assist", "Helps steady hand aim after you arm control.",
+                AergisSettingRow(stringResource(R.string.gaze_assist), stringResource(R.string.gaze_assist_description),
                     settings.enabled, GazeLab::setEnabled)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AergisButton({ resetLab() }, Modifier.weight(1f)) { Text("Restart calibration") }
-                AergisButton(::finish, Modifier.weight(1f)) { Text("Leave lab") }
+                AergisButton({ resetLab() }, Modifier.weight(1f)) { Text(stringResource(R.string.gaze_restart)) }
+                AergisButton(::finish, Modifier.weight(1f)) { Text(stringResource(R.string.gaze_leave)) }
             }
-            Text("Your hand controls movement and gestures. Calibration lasts for this session. " +
-                "Active diagnostics recordings can save camera samples.",
+            Text(stringResource(R.string.gaze_privacy_note),
                 color = AergisColors.Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
@@ -230,7 +258,7 @@ class GazeLabActivity : ComponentActivity() {
             " | held-out " + details + " | positive dx=right, positive dy=down"
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Aergis gaze validation", report))
-        statusText = "Accuracy report copied. No face images or landmarks included."
+        statusText = getString(R.string.gaze_report_copied)
     }
 
     private fun openCameraSettings() {
@@ -253,9 +281,10 @@ class GazeLabActivity : ComponentActivity() {
                 this, Intent(this, GestureCaptureService::class.java))
         }.onSuccess {
             cameraRequestedAt = SystemClock.uptimeMillis()
-            statusText = "Camera starting. Keep your head comfortably still and watch the yellow target."
+            statusText = getString(R.string.gaze_camera_starting)
         }.onFailure {
-            statusText = "Could not start camera: " + (it.message ?: "Open Control to check camera setup.")
+            statusText = getString(R.string.gaze_camera_start_failed,
+                it.message ?: getString(R.string.gaze_camera_start_failed_help))
         }
     }
 
@@ -282,20 +311,20 @@ class GazeLabActivity : ComponentActivity() {
         calibrationFailed = false
         resultText = null
         clearRecent()
-        statusText = if (cameraStarted) "Look at the first yellow target. Keep your head comfortable."
-            else "Start camera capture and look at the yellow target."
+        statusText = if (cameraStarted) getString(R.string.gaze_first_target)
+            else getString(R.string.gaze_start_guidance)
         observeLab()
     }
 
     private fun capture(manual: Boolean) {
         if (showExisting || complete || calibrationFailed || !active || !AirRuntime.cameraReady || canvasView.width <= 0 || canvasView.height <= 0) {
-            if (manual) statusText = "Start camera capture and wait for the target to appear."
+            if (manual) statusText = getString(R.string.gaze_capture_requires_camera)
             return
         }
         val now = SystemClock.uptimeMillis()
         val values = GazeCapturePolicy.stableMedian(recent, now, targetShownAt)
         if (values == null) {
-            if (manual) statusText = "Need five distinct, steady, recent eye samples. Look at the yellow target."
+            if (manual) statusText = getString(R.string.gaze_need_samples)
             return
         }
         val location = IntArray(2)
@@ -303,7 +332,7 @@ class GazeLabActivity : ComponentActivity() {
         val display = GazeDisplay.current(this) ?: return
         if (calibrationDisplay != null && calibrationDisplay != display) {
             resetLab(clearSaved = false)
-            statusText = "Display changed. Calibration restarted."
+            statusText = getString(R.string.gaze_display_changed)
             return
         }
         calibrationDisplay = display
@@ -319,7 +348,7 @@ class GazeLabActivity : ComponentActivity() {
                 GazeValidation.measure(it.first, it.second, x, y, display.width.toFloat(), display.height.toFloat())
             }
             if (predicted != null && error == null) {
-                statusText = "Invalid display geometry; validation not captured."
+                statusText = getString(R.string.gaze_invalid_display)
                 return
             }
             val targetLabel = validationTargets[validationIndex].label
@@ -330,38 +359,34 @@ class GazeLabActivity : ComponentActivity() {
                 complete = true
                 stopObserving()
                 resultText = if (summary.measurableCount == 0) {
-                    "Held-out 0/${errors.size} measurable; all estimates unavailable. " +
-                        "No accuracy median can be reported. Not a device-control certification."
+                    getString(R.string.gaze_result_no_measurements, errors.size)
                 } else String.format(Locale.getDefault(),
-                    "Held-out %d/%d measurable, %d unavailable. Median of measured %.1f%% " +
-                        "of screen pixel diagonal; worst %.1f%% at %s. " +
-                        "Canvas validation only; not a device-control accuracy certification.",
+                    getString(R.string.gaze_result_summary),
                     summary.measurableCount, errors.size, summary.unavailableCount,
                     summary.medianPercent!!, summary.worstPercent!!,
                     validationTargets[summary.worstIndex!!].label)
                 val model = fit.model
                 if (model != null && GazeValidation.passesAssistCheck(errors)) {
                     GazeLab.saveCalibration(display, model)
-                    statusText = "Calibration passed. Turn on gaze assist, then arm control to use it."
+                    statusText = getString(R.string.gaze_calibration_passed)
                 } else {
-                    statusText = "Calibration did not pass. Keep your head steady in even light and restart."
+                    statusText = getString(R.string.gaze_calibration_failed)
                 }
-            } else statusText = (if (error == null) "No estimate at $targetLabel; recorded as unavailable. "
-                else "Validated $targetLabel. ") + "Next: " +
-                validationTargets[validationIndex].label + "."
+            } else statusText = if (error == null)
+                getString(R.string.gaze_validation_unavailable, targetLabel, validationTargets[validationIndex].label)
+            else getString(R.string.gaze_validation_captured, targetLabel, validationTargets[validationIndex].label)
         } else {
             samples.add(GazeCalibration.Sample(values, x.toDouble(), y.toDouble()))
             calibrationCount = samples.size
             if (samples.size == targets.size) {
                 calibrated = fit.fit(samples)
-                statusText = if (calibrated)
-                    "Fit ready. Validate nine new canvas positions, including edges and center."
-                else "Fit was unreliable. Restart with steady eyes and better lighting."
+                statusText = if (calibrated) getString(R.string.gaze_fit_ready)
+                else getString(R.string.gaze_fit_failed)
                 if (!calibrated) {
                     calibrationFailed = true
                     stopObserving()
                 }
-            } else statusText = "Captured. Look at target " + (calibrationCount + 1) + " of 9."
+            } else statusText = getString(R.string.gaze_target_captured, calibrationCount + 1, targets.size)
         }
         recent.clear()
         observedCount = 0
@@ -376,7 +401,7 @@ class GazeLabActivity : ComponentActivity() {
         cameraStarted = AirRuntime.running && AirRuntime.cameraReady
         if (restartAfterPause) {
             resetLab(clearSaved = false)
-            statusText = "Calibration interrupted. Start again from the first target."
+            statusText = getString(R.string.gaze_calibration_interrupted)
             restartAfterPause = false
         }
         targetShownAt = SystemClock.uptimeMillis()
@@ -412,9 +437,9 @@ class GazeLabActivity : ComponentActivity() {
                         recent, SystemClock.uptimeMillis(), targetShownAt) != null) {
                     capture(manual = false)
                 } else if (!complete) statusText = if (calibrated)
-                    "Look at " + validationTargets[validationIndex].label +
-                        " validation target. " + observedCount + " recent samples."
-                else "Look steadily at target " + (calibrationCount + 1) + "/9."
+                    getString(R.string.gaze_validation_live,
+                        validationTargets[validationIndex].label, observedCount)
+                else getString(R.string.gaze_calibration_live, calibrationCount + 1, targets.size)
             }
             canvasView.invalidate()
         } }
