@@ -1097,13 +1097,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         palmTipFallback.reset()
         reacquireFrom = null
         resetPointerTouch()
-        // Vision failure must revoke classifier actions even when pointer tracking is off.
-        // Pointer visibility is not the authority boundary for gesture-only commands.
-        if (AirRuntime.pointerTracking) {
-            AirRuntime.invalidatePendingActions(clearSelection = !preserveSelection, invalidateFrames = false)
-        } else {
-            AirRuntime.revokeVisionAuthority()
-        }
+        AirRuntime.invalidatePendingActions(clearSelection = !preserveSelection, invalidateFrames = false)
         pointerVisibility.reset()
         AirRuntime.pointerFeedback = PointerFeedback.NO_HAND
         AirRuntime.setRawPointerState(AirRuntime.rawPointerSnapshot().x, AirRuntime.rawPointerSnapshot().y, false)

@@ -37,12 +37,16 @@ internal class GazeCalibration {
         }
 
         val fitted = candidate ?: return false
-        val error = samples.maxOf { s ->
-            val f = doubleArrayOf(1.0, *s.features)
-            max(abs(predict(fitted[0], f) - s.x), abs(predict(fitted[1], f) - s.y))
+        val reliable = samples.indices.filter { weights[it] >= MIN_INLIER_WEIGHT }
+        if (reliable.size < MIN_INLIERS) return false
+        val inlierError = reliable.maxOf { index ->
+            val sample = samples[index]
+            val f = doubleArrayOf(1.0, *sample.features)
+            max(abs(predict(fitted[0], f) - sample.x), abs(predict(fitted[1], f) - sample.y))
         }
-        // Training residual rejects a broken fit; it is not held-out accuracy evidence.
-        if (error > MAX_TRAINING_ERROR) return false
+        // Training residual rejects a broken fit, but intentionally excludes samples
+        // whose robust weight identifies them as isolated corrupted observations.
+        if (inlierError > MAX_TRAINING_ERROR) return false
         if (fitted.any { row -> row.any { !it.isFinite() } }) return false
         model = Model(fitted, limits)
         return true
@@ -72,6 +76,8 @@ internal class GazeCalibration {
         const val RIDGE_LAMBDA = .01
         const val ROBUST_ITERATIONS = 3
         const val HUBER_DELTA = .035
+        const val MIN_INLIER_WEIGHT = .5
+        const val MIN_INLIERS = 7
         const val MAX_TRAINING_ERROR = .15
 
         fun valid(features: DoubleArray) = features.size == 4 && features.all { it.isFinite() }
