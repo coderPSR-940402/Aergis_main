@@ -37,5 +37,9 @@ internal fun gestureHelpRes(gesture: RegisteredGesture): Int = when (gesture) {
     RegisteredGesture.FOUR_FINGERS -> R.string.pose_four_help
     RegisteredGesture.SHAKA -> R.string.pose_shaka_help
     RegisteredGesture.PINKY_ONLY -> R.string.pose_pinky_help
+    RegisteredGesture.HORNS -> R.string.pose_horns_help
+    RegisteredGesture.FOUR_LITTLE_FOLDED -> R.string.pose_four_little_folded_help
+    RegisteredGesture.THREE_OUTER_FINGERS -> R.string.pose_three_outer_fingers_help
+    RegisteredGesture.FOUR_INDEX_FOLDED -> R.string.pose_four_index_folded_help
     else -> R.string.pose_builtin_help
 }
