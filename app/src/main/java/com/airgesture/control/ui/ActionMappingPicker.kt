@@ -175,5 +175,8 @@ internal fun actionLabelResource(action: AirAction): Int = when (action) {
     AirAction.ACTIVATE_FOCUSED -> R.string.action_activate_focused
     AirAction.TOGGLE_POINTER -> R.string.action_toggle_pointer
     AirAction.CALIBRATE_POINTER -> R.string.action_calibrate_pointer
+    AirAction.PAUSE_CONTROL -> R.string.action_pause_control
+    AirAction.ADJUST_SELECTED_UP -> R.string.action_adjust_selected_up
+    AirAction.ADJUST_SELECTED_DOWN -> R.string.action_adjust_selected_down
     AirAction.NONE -> R.string.action_disabled
 }

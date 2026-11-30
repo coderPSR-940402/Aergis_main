@@ -147,22 +147,27 @@ class MainActivity : ComponentActivity() {
         pendingZip = savedInstanceState?.getString("testing_pending_zip")?.let(::File)
         refreshSettings()
         TestingTools.restoreLatest(this)
-        handleCalibrationIntent(intent)
+        handleLaunchIntent(intent)
         setContent { AirGestureScreen() }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleCalibrationIntent(intent)
+        handleLaunchIntent(intent)
     }
 
-    private fun handleCalibrationIntent(request: Intent) {
-        if (request.action != ACTION_OPEN_CALIBRATION) return
+    private fun handleLaunchIntent(request: Intent) {
+        requestedDestination = when (request.action) {
+            ACTION_OPEN_CALIBRATION -> {
+                startCalibration()
+                AergisDestination.CALIBRATION
+            }
+            ACTION_OPEN_CONTROL -> AergisDestination.CONTROL
+            else -> return
+        }
         // Consume once: recreation restores the route without restarting capture.
         request.action = Intent.ACTION_MAIN
-        startCalibration()
-        requestedDestination = AergisDestination.CALIBRATION
     }
 
     override fun onResume() {
@@ -382,14 +387,31 @@ class MainActivity : ComponentActivity() {
                             AergisSection(stringResource(R.string.product_reach_preview), stringResource(R.string.product_practice_help))
                             CalibrationPreview(rawCoordinates = false, profile = calibrationDraft.takeIf { calibrationEnabled })
                         }
+                        PracticeExperiments()
+                        ProductLink(AergisDestination.GUIDED_CONTROLS, stringResource(R.string.guided_controls_description), navigate)
                         ProductLink(AergisDestination.LEARN, stringResource(R.string.product_learn_help), navigate)
                         ProductLink(AergisDestination.CALIBRATION, stringResource(R.string.product_calibration_optional), navigate)
                     }
                     AergisDestination.LIVE -> TrackingScreen(navigate)
                     AergisDestination.MOTION -> MotionScreen(
                         RegisteredGesture.entries.filter { mapping(it, mappingsVersion) == AirAction.ARM_MOTION },
-                        onChoose = { navigate(AergisDestination.GESTURES) }, onNavigate = navigate)
+                        onChoose = { navigate(AergisDestination.GESTURES) }, onNavigate = navigate,
+                        directionBindings = { MotionDirectionBindings(remember { ActionMappingStore(this@MainActivity) }) })
                     AergisDestination.MOTION_PRACTICE -> MotionWalkthrough(navigate)
+                    AergisDestination.GUIDED_CONTROLS -> ProductPage(R.string.guided_controls) {
+                        RehearsalStatus()
+                        TrackingReadiness(navigate)
+                        val bindings = remember(mappingsVersion) {
+                            val store = ActionMappingStore(this@MainActivity)
+                            RegisteredGesture.entries.associateWith(store::mapping)
+                        }
+                        GuidedControlsPanel(bindings, pointerEnabled) { choices ->
+                            ActionMappingStore(this@MainActivity).fillUnassigned(choices)
+                            mappingsVersion++
+                        }
+                        ProductLink(AergisDestination.PRECISION, stringResource(R.string.product_precision_help), navigate)
+                        ProductLink(AergisDestination.PRACTICE, stringResource(R.string.product_practice_help), navigate)
+                    }
                     AergisDestination.LEARN -> LearnGesturesScreen({ mapping(it, mappingsVersion) }, edit, navigate,
                         readiness = { TrackingReadiness(navigate) })
                     AergisDestination.DIAGNOSTICS -> ProductPage(R.string.product_diagnostics) {
@@ -541,6 +563,8 @@ class MainActivity : ComponentActivity() {
         ProductPage(R.string.product_settings, R.string.product_settings_kicker) {
             AergisSection(stringResource(R.string.product_settings_input_group))
             AergisPanel { HandPreferencePanel() }
+            SemanticScanSettingsPanel()
+            ProductLink(AergisDestination.GUIDED_CONTROLS, stringResource(R.string.guided_controls_description), navigate)
             ProductLink(AergisDestination.PRECISION, stringResource(R.string.product_precision_help), navigate)
             AergisSection(stringResource(R.string.product_device_setup))
             ProductLink(AergisDestination.PERMISSIONS, stringResource(R.string.product_setup_permissions_help), navigate)
@@ -602,6 +626,7 @@ class MainActivity : ComponentActivity() {
                         stringResource(R.string.product_gesture_switch_help), gesturesEnabled, ::setGestureActions)
                 }
             }
+            item { ProductLink(AergisDestination.GUIDED_CONTROLS, stringResource(R.string.guided_controls_description), navigate) }
             item { ProductLink(AergisDestination.LEARN, stringResource(R.string.product_learn_help), navigate) }
             if (rows.isEmpty()) item {
                 AergisPanel {
@@ -905,5 +930,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_OPEN_CALIBRATION = "com.airgesture.control.OPEN_CALIBRATION"
+        internal const val ACTION_OPEN_CONTROL = "com.airgesture.control.OPEN_CONTROL"
     }
 }

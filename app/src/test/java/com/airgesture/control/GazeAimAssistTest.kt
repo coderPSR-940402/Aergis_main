@@ -2,6 +2,7 @@ package com.airgesture.control
 
 import com.airgesture.control.PointerCoordinateMapper.Point
 import com.airgesture.control.gaze.GazeAimAssist
+import com.airgesture.control.gaze.GazeDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,6 +98,55 @@ class GazeAimAssistTest {
             if (frame == 0 || frame == 100) assertEquals(hand, drag)
             previous = drag.x
         }
+    }
+
+    @Test fun correctionUsesOnlyTheGapBeyondTheRadiusAndReleasesSmoothlyOnCrossing() {
+        val display = GazeDisplay(1080, 2400, 0)
+        val assist = GazeAimAssist(uncertaintyAware = true)
+        var output = hand
+        for (time in 1_000L..1_500L step 25) {
+            output = assist.update(hand, time, right, display = display, uncertaintyRadius = .03f)
+        }
+        assertEquals(.506f, output.x, .00001f)
+        val inside = Point(.52f, .5f)
+        val first = assist.update(hand, 1525L, inside, display = display, uncertaintyRadius = .03f)
+        assertEquals(.5035f, first.x, .00001f)
+        for (time in 1550L..1675L step 25) {
+            output = assist.update(hand, time, inside, display = display, uncertaintyRadius = .03f)
+        }
+        assertEquals(hand, output)
+    }
+
+    @Test fun abruptRayChangeDoesNotMoveTheTranslationMoreThanTheOffsetSlew() {
+        val display = GazeDisplay(1080, 2400, 0)
+        val assist = GazeAimAssist(uncertaintyAware = true)
+        var previous = hand
+        for (time in 1_000L..1_500L step 25) {
+            previous = assist.update(hand, time, Point(.60f, .5f), display = display, uncertaintyRadius = .03f)
+        }
+        val next = assist.update(hand, 1525L, Point(.5f, .55f), display = display, uncertaintyRadius = .03f)
+        assertEquals(.0025f, display.distance(next.x - previous.x, next.y - previous.y), .00001f)
+    }
+
+    @Test fun unqualifiedGazeLeavesHandOnlyPathAndEndpointsUnchanged() {
+        val assist = GazeAimAssist(uncertaintyAware = true)
+        for (index in 0..100) {
+            val point = Point(index / 100f, .5f)
+            assertEquals(point, assist.update(point, index * 25L, right, uncertaintyRadius = Float.NaN))
+        }
+    }
+
+    @Test fun uncertaintyPolicyDoesNotAllowAValidatedRadiusToBecomeTheCorrectionCap() {
+        val display = GazeDisplay(1080, 2400, 0)
+        val assist = GazeAimAssist(uncertaintyAware = true)
+        var output = hand
+        for (time in 1_000L..1_500L step 25) {
+            output = assist.update(hand, time, Point(.62f, .5f), display = display, uncertaintyRadius = .06f)
+        }
+        assertEquals(.52f, output.x, .00001f)
+        val held = assist.update(hand, 1525L, Point(.4f, .5f), hold = true,
+            display = display, uncertaintyRadius = .03f)
+        assertEquals(output, held)
     }
 
     private fun warm(assist: GazeAimAssist, start: Long = 1000L): Point {

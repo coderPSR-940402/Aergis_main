@@ -1,0 +1,42 @@
+package com.airgesture.control
+
+import com.airgesture.control.PointerCoordinateMapper.Point
+import com.airgesture.control.gaze.GazeAimComparison
+import com.airgesture.control.gaze.GazeDisplay
+import org.junit.Assert.*
+import org.junit.Test
+
+class GazeAimComparisonTest {
+    @Test fun aHelpfulDirectionCanStillBeOutsideTheEnvelope() {
+        val comparison = GazeAimComparison(GazeDisplay(1000, 2000, 0), .035f)
+        comparison.startTarget(Point(.52f, .5f), 1000L)
+        for (time in 1_020L..2_500L step 30) {
+            if ((time - 1020L) % 150L == 0L) comparison.observeGaze(Point(.56f, .5f), time)
+            comparison.observeHand(Point(.5f, .5f), time, time, "owned")
+        }
+        comparison.finishTarget()
+        val result = comparison.result()
+        assertTrue(result.samples > 0)
+        assertEquals(result.samples, result.toward)
+        assertEquals(result.samples, result.outsideRadius)
+        assertTrue(result.meanErrorPx.getValue(GazeAimComparison.Policy.HAND_ONLY) >
+            result.meanErrorPx.getValue(GazeAimComparison.Policy.VALIDATED_RADIUS))
+    }
+
+    @Test fun missingHandTargetsAndMissingGazeFramesStayInTheResults() {
+        val comparison = GazeAimComparison(GazeDisplay(1000, 2000, 0), .04f)
+        comparison.startTarget(Point(.52f, .5f), 1000L)
+        comparison.observeHand(Point(.5f, .5f), 900L, 1500L, "owned")
+        comparison.finishTarget()
+        comparison.startTarget(Point(.52f, .5f), 2000L)
+        for (time in 2_020L..3_400L step 32) comparison.observeHand(Point(.5f, .5f), time, time, "owned")
+        comparison.finishTarget()
+        val result = comparison.result()
+        assertEquals(2, result.targets)
+        assertEquals(1, result.unavailableHandTargets)
+        assertTrue(result.samples > 0)
+        assertEquals(result.samples, result.unavailableGaze)
+        assertEquals(result.meanErrorPx.getValue(GazeAimComparison.Policy.HAND_ONLY),
+            result.meanErrorPx.getValue(GazeAimComparison.Policy.VALIDATED_RADIUS), .00001)
+    }
+}

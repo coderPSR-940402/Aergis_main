@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
@@ -176,6 +177,15 @@ object AirRuntime {
             if (it.controlMode == value) it
             else it.copy(controlMode = value).advanceAuthority()
         }
+
+    internal fun pauseArmedControl(): Boolean {
+        val previous = _state.getAndUpdate {
+            if (it.running && it.controlMode == ControlMode.ARMED) {
+                it.copy(controlMode = ControlMode.PAUSED, pointer = it.pointer.copy(tracking = false)).advanceAuthority()
+            } else it
+        }
+        return previous.running && previous.controlMode == ControlMode.ARMED
+    }
 
     fun setForegroundContext(context: ForegroundContextState) {
         _state.update {

@@ -5,7 +5,12 @@ import kotlin.math.max
 
 /** Experimental local fit; an estimate never carries click/gesture authority. */
 internal class GazeCalibration {
-    data class Sample(val features: DoubleArray, val x: Double, val y: Double)
+    data class Sample(val features: DoubleArray, val x: Double, val y: Double, val posture: Posture? = null)
+    data class Posture(val scale: Double, val yaw: Double, val pitch: Double, val roll: Double) {
+        fun near(other: Posture): Boolean =
+            abs(scale - other.scale) <= scale * .18 && abs(yaw - other.yaw) <= .065 &&
+                abs(pitch - other.pitch) <= .065 && abs(roll - other.roll) <= .065
+    }
     var model: Model? = null
         private set
 
@@ -24,7 +29,7 @@ internal class GazeCalibration {
         var weights = DoubleArray(samples.size) { 1.0 }
         var candidate: Array<DoubleArray>? = null
         repeat(ROBUST_ITERATIONS) {
-            candidate = fitWeighted(samples, weights) ?: return false
+            candidate = fitWeighted(samples, weights, limits) ?: return false
             val current = candidate!!
             weights = samples.map { sample ->
                 val f = doubleArrayOf(1.0, *sample.features)
@@ -48,17 +53,27 @@ internal class GazeCalibration {
         // whose robust weight identifies them as isolated corrupted observations.
         if (inlierError > MAX_TRAINING_ERROR) return false
         if (fitted.any { row -> row.any { !it.isFinite() } }) return false
-        model = Model(fitted, limits)
+        val postureSamples = samples.mapNotNull(Sample::posture)
+        if (postureSamples.isNotEmpty() &&
+            (postureSamples.size != samples.size || postureSamples.any { sample ->
+                !sample.near(sample) || sample.scale <= 0.0
+            })) return false
+        model = Model(fitted, limits, postureSamples)
         return true
     }
-
-    fun estimate(features: DoubleArray): Pair<Float, Float>? = model?.estimate(features)
+    fun estimate(features: DoubleArray, posture: Posture? = null): Pair<Float, Float>? =
+        model?.estimate(features, posture)
 
     class Model internal constructor(
         private val weights: Array<DoubleArray>,
-        private val limits: List<Pair<Double, Double>>
+        private val limits: List<Pair<Double, Double>>,
+        private val postures: List<Posture> = emptyList()
     ) {
-        fun estimate(features: DoubleArray): Pair<Float, Float>? {
+        fun acceptsPosture(posture: Posture?): Boolean =
+            postures.isEmpty() || posture != null && postures.any { it.near(posture) }
+
+        fun estimate(features: DoubleArray, posture: Posture? = null): Pair<Float, Float>? {
+            if (!acceptsPosture(posture)) return null
             if (!valid(features) || features.indices.any { i ->
                     val tolerance = if (i < 2) .02 else .045
                     features[i] !in (limits[i].first - tolerance)..(limits[i].second + tolerance)
@@ -86,7 +101,8 @@ internal class GazeCalibration {
             weights.indices.sumOf { weights[it] * features[it] }
 
         /** Solves two weighted ridge regressions using pivoted Gauss-Jordan elimination. */
-        fun fitWeighted(samples: List<Sample>, weights: DoubleArray): Array<DoubleArray>? {
+        fun fitWeighted(samples: List<Sample>, weights: DoubleArray,
+            limits: List<Pair<Double, Double>>): Array<DoubleArray>? {
             val matrix = Array(FEATURE_COUNT) { DoubleArray(FEATURE_COUNT + 2) }
             samples.forEachIndexed { index, sample ->
                 val weight = weights[index].coerceIn(.05, 1.0)
@@ -97,9 +113,13 @@ internal class GazeCalibration {
                     matrix[i][FEATURE_COUNT + 1] += weight * f[i] * sample.y
                 }
             }
-            // Do not regularize the intercept. Stronger regularization than the old
-            // 0.0001 value makes the fit less sensitive to correlated eye features.
-            for (i in 1 until FEATURE_COUNT) matrix[i][i] += RIDGE_LAMBDA
+            // Penalize a coefficient's effect across its measured range. A fixed
+            // penalty in raw landmark units would flatten valid small eye movement.
+            for (i in 1 until FEATURE_COUNT) {
+                val (min, max) = limits[i - 1]
+                val span = (max - min).coerceAtLeast(.001)
+                matrix[i][i] += RIDGE_LAMBDA * span * span
+            }
 
             for (column in 0 until FEATURE_COUNT) {
                 val pivot = (column until FEATURE_COUNT).maxBy { abs(matrix[it][column]) }

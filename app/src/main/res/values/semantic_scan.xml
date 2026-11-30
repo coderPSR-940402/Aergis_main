@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="semantic_scan_title">Timed item scanning</string>
+    <string name="semantic_scan_help">With the pointer off, use Next item to start cycling through controls. Open your hand, then use Select item or a thumb–middle pinch to activate the highlighted control. Previous item returns to manual navigation.</string>
+    <string name="semantic_scan_pace">Time per item</string>
+    <string name="semantic_scan_fast">0.8 s</string>
+    <string name="semantic_scan_medium">1.3 s</string>
+    <string name="semantic_scan_slow">2.0 s</string>
+    <string name="semantic_scan_compatibility">Timed scanning requires a compatible camera clock. Manual navigation remains available on other devices.</string>
+</resources>

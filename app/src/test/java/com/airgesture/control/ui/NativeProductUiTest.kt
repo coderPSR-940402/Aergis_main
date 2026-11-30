@@ -1,11 +1,15 @@
 package com.airgesture.control.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.Modifier
 import com.airgesture.control.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -20,6 +24,23 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NativeProductUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun guidedMappingPreviewPreservesDefaultsAndWaitsForExplicitApply() {
+        var applied: Map<RegisteredGesture, AirAction>? = null
+        compose.setContent {
+            AergisTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    GuidedControlsPanel(RegisteredGesture.entries.associateWith { it.defaultAction }, pointerEnabled = true) {
+                        applied = it
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Point and tap").assertIsDisplayed()
+        compose.runOnIdle { assertNull(applied) }
+        compose.onNodeWithText("Apply suggested mappings").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(mapOf(RegisteredGesture.THUMB_DOWN to AirAction.PAUSE_CONTROL), applied) }
+    }
 
     @Test fun actionFeedbackDoesNotEnterActivitySemanticsOrMoveControls() {
         var clicks = 0

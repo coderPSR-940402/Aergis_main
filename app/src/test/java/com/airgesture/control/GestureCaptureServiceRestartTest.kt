@@ -21,8 +21,9 @@ class GestureCaptureServiceRestartTest {
         val actions = notification.actions.map { action ->
             org.robolectric.Shadows.shadowOf(action.actionIntent).savedIntent
         }
-        assertEquals(listOf(GestureCaptureService.ACTION_PAUSE, GestureCaptureService.ACTION_STOP),
+        assertEquals(listOf(GestureCaptureService.ACTION_PAUSE, MainActivity.ACTION_OPEN_CONTROL, GestureCaptureService.ACTION_STOP),
             actions.map { it.action })
+        assertEquals(MainActivity::class.java.name, actions[1].component?.className)
         val receiver = GestureCaptureNotificationReceiver()
         try {
             AirRuntime.running = true
@@ -34,6 +35,8 @@ class GestureCaptureServiceRestartTest {
             receiver.onReceive(context, actions[0])
             assertEquals(ControlMode.PAUSED, AirRuntime.controlMode)
             receiver.onReceive(context, actions[1])
+            assertEquals(ControlMode.PAUSED, AirRuntime.controlMode)
+            receiver.onReceive(context, actions[2])
             assertEquals(ControlMode.OFF, AirRuntime.controlMode)
 
             AirRuntime.running = false

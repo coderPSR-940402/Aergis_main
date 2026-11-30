@@ -6,7 +6,7 @@ internal object DragActionArbitration {
 
     fun decide(dragBusy: Boolean, action: AirAction): Decision {
         if (!dragBusy || action == AirAction.POINTER_DRAG ||
-            action == AirAction.TOGGLE_POINTER || action == AirAction.CALIBRATE_POINTER)
+            action == AirAction.TOGGLE_POINTER || action == AirAction.CALIBRATE_POINTER || action == AirAction.PAUSE_CONTROL)
             return Decision.ALLOW
 
         // An active drag can own the native touch stream for many seconds.

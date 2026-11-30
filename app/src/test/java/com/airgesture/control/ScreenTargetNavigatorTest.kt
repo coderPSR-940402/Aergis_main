@@ -12,6 +12,85 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35])
 class ScreenTargetNavigatorTest {
+    @Test fun timedScanMakesTwoPassesWithoutSelectingOrClickingAnything() {
+        var clicks = 0
+        val root = container()
+        val firstBounds = Rect(10, 10, 100, 100)
+        val secondBounds = Rect(10, 120, 100, 210)
+        shadowOf(root).addChild(target("First") { clicks++ })
+        shadowOf(root).addChild(target("Second") { clicks++ }.apply { setBoundsInScreen(secondBounds) })
+        val highlight = VisibleHighlight()
+        val navigator = ScreenTargetNavigator(highlight)
+        assertTrue(navigator.startScan(root, 3L))
+        assertEquals(firstBounds, highlight.lastBounds)
+        assertTrue(navigator.advanceScan(root, 3L))
+        assertEquals(secondBounds, highlight.lastBounds)
+        assertTrue(navigator.advanceScan(root, 3L))
+        assertEquals(firstBounds, highlight.lastBounds)
+        assertTrue(navigator.advanceScan(root, 3L))
+        assertEquals(secondBounds, highlight.lastBounds)
+        assertFalse(navigator.advanceScan(root, 3L))
+        assertFalse(highlight.isVisible)
+        assertEquals(0, clicks)
+    }
+
+    @Test fun aNewWindowOrChangedOrderedSetCancelsTheScan() {
+        val root = container()
+        val first = target("First") { fail("Scan must never click") }
+        val second = target("Second") { fail("Scan must never click") }
+        shadowOf(root).addChild(first)
+        shadowOf(root).addChild(second)
+        val navigator = ScreenTargetNavigator(VisibleHighlight())
+        assertTrue(navigator.startScan(root, 3L))
+        assertFalse(navigator.advanceScan(root, 4L))
+        assertNull(navigator.drawnSelection())
+        assertTrue(navigator.startScan(root, 4L))
+        second.text = "Replacement"
+        assertFalse(navigator.advanceScan(root, 4L))
+        assertNull(navigator.drawnSelection())
+    }
+
+    @Test fun manualMoveRevokesTheTimedReceiptEvenForOnlyOneTarget() {
+        val node = target("One") { fail("Navigation must never click") }
+        val navigator = ScreenTargetNavigator(VisibleHighlight())
+        assertTrue(navigator.startScan(node, 3L))
+        val timed = navigator.drawnSelection()
+        assertTrue(timed?.timed == true)
+        assertTrue(navigator.perform(node, AirAction.PREVIOUS_ITEM, 3L))
+        val manual = navigator.drawnSelection()
+        assertNotEquals(timed, manual)
+        assertTrue(manual?.timed == false)
+        assertFalse(navigator.advanceScan(node, 3L))
+    }
+
+    @Test fun unconfiguredRangeDoesNotChangeLegacyOrderAndConfiguredRangeUsesSetProgress() {
+        val root = container()
+        val range = container().apply {
+            rangeInfo = AccessibilityNodeInfo.RangeInfo(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, 0f, 10f, 4f)
+            addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
+        }
+        val buttonBounds = Rect(10, 120, 100, 210)
+        val button = target("Button") { fail("Range adjustment must not click") }.apply {
+            setBoundsInScreen(buttonBounds)
+        }
+        shadowOf(root).addChild(range)
+        shadowOf(root).addChild(button)
+        val values = mutableListOf<Float>()
+        shadowOf(range).setOnPerformActionListener { action, args ->
+            assertEquals(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, action)
+            values.add(args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE))
+        }
+        val highlight = VisibleHighlight()
+        val navigator = ScreenTargetNavigator(highlight)
+        assertTrue(navigator.perform(root, AirAction.NEXT_ITEM, 3L))
+        assertEquals(buttonBounds, highlight.lastBounds)
+        navigator.clear()
+        assertTrue(navigator.perform(root, AirAction.NEXT_ITEM, 3L, includeAdjustables = true))
+        assertEquals(Rect(10, 10, 100, 100), highlight.lastBounds)
+        assertTrue(navigator.perform(root, AirAction.ADJUST_SELECTED_UP, 3L))
+        assertEquals(listOf(5f), values)
+    }
+
     @Test fun nativeClickConfirmationMatchesTheExactActivatedNodeAndRequestOnce() {
         val node=target("Open") { }
         val other=target("Other") { }
@@ -55,7 +134,8 @@ class ScreenTargetNavigatorTest {
     private class VisibleHighlight : ScreenTargetHighlight {
         var lastBounds: Rect? = null
         override var isVisible = false
-        override fun show(target: Rect): Boolean { lastBounds=Rect(target); isVisible=true; return true }
+        override fun show(target: Rect, revision: Long): Boolean { lastBounds=Rect(target); isVisible=true; return true }
+        override fun drawnAt(revision: Long): Long? = 0L.takeIf { isVisible }
         override fun hide() { isVisible=false }
     }
     @Suppress("DEPRECATION")

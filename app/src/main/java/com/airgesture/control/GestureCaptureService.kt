@@ -307,6 +307,11 @@ class GestureCaptureService : Service(), LifecycleOwner {
         .setSmallIcon(android.R.drawable.ic_menu_view)
         .setOngoing(true)
         .addAction(notificationAction(ACTION_PAUSE, R.string.capture_notification_pause))
+        .addAction(Notification.Action.Builder(null, getText(R.string.capture_notification_resume),
+            PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_CONTROL)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE)).build())
         .addAction(notificationAction(ACTION_STOP, R.string.capture_notification_stop))
         .build()
 
@@ -322,6 +327,15 @@ class GestureCaptureService : Service(), LifecycleOwner {
         private const val CHANNEL_ID = "aergis_capture"
         private const val NOTIFICATION_ID = 1001
 
+        internal fun pauseControl(): Boolean {
+            if (!AirRuntime.pauseArmedControl()) return false
+            AirAccessibilityService.instance?.let { service ->
+                service.cancelPointerTouch()
+                service.updatePointer(0f, 0f, false)
+            }
+            return true
+        }
+
         internal fun stopCapture(context: Context) {
             AirRuntime.controlMode = ControlMode.OFF
             AirAccessibilityService.instance?.updatePointer(0f, 0f, false)
@@ -335,12 +349,7 @@ class GestureCaptureNotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!AirRuntime.running) return
         when (intent.action) {
-            GestureCaptureService.ACTION_PAUSE -> {
-                if (AirRuntime.controlMode != ControlMode.ARMED) return
-                AirRuntime.controlMode = ControlMode.PAUSED
-                AirRuntime.setPointerState(AirRuntime.pointerX, AirRuntime.pointerY, tracking = false)
-                AirAccessibilityService.instance?.updatePointer(0f, 0f, false)
-            }
+            GestureCaptureService.ACTION_PAUSE -> GestureCaptureService.pauseControl()
             GestureCaptureService.ACTION_STOP -> GestureCaptureService.stopCapture(context)
         }
     }

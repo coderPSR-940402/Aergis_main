@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_pause_control">Pause control</string>
+    <string name="action_adjust_selected_up">Increase selected value</string>
+    <string name="action_adjust_selected_down">Decrease selected value</string>
+    <string name="capture_notification_resume">Resume in Aergis</string>
+    <string name="guided_controls">Guided controls</string>
+    <string name="guided_controls_description">Choose a task, try gestures, and preview your mappings.</string>
+    <string name="guided_choose_task">What do you want to control?</string>
+    <string name="guided_preview_help">Try any suggested pose. Applying the preview fills free slots and keeps your existing mappings.</string>
+    <string name="guided_task_pointer">Point and tap</string>
+    <string name="guided_task_browse">Browse screen items</string>
+    <string name="guided_task_media">Control media</string>
+    <string name="guided_pointer_hint">Enable the pointer in Precision tools to aim at screen coordinates.</string>
+    <string name="guided_browse_hint">Turn off the pointer in Precision tools to browse with no aiming.</string>
+    <string name="guided_already_mapped">Uses %1$s</string>
+    <string name="guided_no_available_pose">No free suggested pose. Review this action in Gestures.</string>
+    <string name="guided_rehearsal">Rehearse a pose</string>
+    <string name="guided_rehearsed_action">%1$s would run %2$s</string>
+    <string name="guided_rehearse_help">Hold one of the poses above to see its action.</string>
+    <string name="guided_announce">Announce matches</string>
+    <string name="guided_announce_help">Your screen reader can announce a recognized pose and its action.</string>
+    <string name="guided_apply">Apply suggested mappings</string>
+</resources>

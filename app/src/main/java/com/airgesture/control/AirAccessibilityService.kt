@@ -74,12 +74,102 @@ class AirAccessibilityService : AccessibilityService() {
     private val selectionActivationGuard = object : Runnable {
         override fun run() { screenNavigator.expireActivation(AirRuntime.state.value.selectionEpoch) }
     }
+    private val scanSettings by lazy { SemanticScanStore(this) }
+    @Volatile private var scanConfig = SemanticScanConfig()
+    @Volatile private var scanExposureClockAvailable = false
+    @Volatile private var physicalTouchInFlight = false
+    private val scanEvidence = ScanConfirmationTracker()
+    private var scanDeadlineNs = 0L
+    private var drawDeadlineNs = 0L
+    private var scanRefreshPending = false
+    internal val scanConfirmationActive: Boolean get() =
+        scanExposureClockAvailable && scanConfig.enabled && !AirRuntime.pointerEnabled
+
+    private val scanSettingsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        val previous = scanConfig
+        scanConfig = scanSettings.read()
+        if (previous != scanConfig) clearScreenSelection("scan_settings_changed")
+    }
     private var selectionEpoch = -1L
     private val selectionGuard = object : Runnable {
         override fun run() {
             if (selectionEpoch != AirRuntime.state.value.selectionEpoch || !selectionAllowed()) {
-                screenNavigator.clear("selection_authority_changed"); selectionEpoch = -1L
-            } else mainHandler.postDelayed(this, 100L)
+                clearScreenSelection("selection_authority_changed")
+            } else if (!screenNavigator.isScanning) {
+                mainHandler.postDelayed(this, 100L)
+            } else {
+                val nowNs = SystemClock.elapsedRealtimeNanos()
+                if (!scanNavigationAllowed() || nowNs >= scanDeadlineNs) {
+                    clearScreenSelection("scan_authority_or_time_limit")
+                    return
+                }
+                if (scanRefreshPending) {
+                    scanRefreshPending = false
+                    val previous = screenNavigator.drawnSelection()
+                    if (!screenNavigator.refresh(scanRoot(), selectionEpoch)) {
+                        clearScreenSelection("scan_window_changed")
+                        return
+                    }
+                    if (previous != screenNavigator.drawnSelection()) drawDeadlineNs = nowNs + DRAW_TIMEOUT_NS
+                }
+                val drawn = screenNavigator.drawnSelection()
+                if (drawn == null && nowNs >= drawDeadlineNs) {
+                    clearScreenSelection("scan_highlight_not_drawn")
+                    return
+                }
+                if (drawn != null && nowNs - drawn.drawnAtNs >= scanConfig.pace.intervalMs * NS_PER_MS &&
+                    !scanEvidence.freezes(drawn, nowNs)) {
+                    scanEvidence.revoke()
+                    if (!screenNavigator.advanceScan(scanRoot(), selectionEpoch)) return
+                    drawDeadlineNs = nowNs + DRAW_TIMEOUT_NS
+                }
+                mainHandler.postDelayed(this, 50L)
+            }
+        }
+    }
+
+    private fun clearScreenSelection(reason: String) {
+        scanEvidence.revoke()
+        selectionEpoch = -1L
+        scanRefreshPending = false
+        screenNavigator.clear(reason)
+        mainHandler.removeCallbacks(selectionGuard)
+    }
+
+    private fun scanNavigationAllowed(): Boolean = scanConfirmationActive && !physicalTouchInFlight &&
+        !nativeTouchInFlight && AppSearchActivity.active.get() == null
+
+    /** The overlay lives on the default display and covers application windows only. */
+    private fun scanRoot(): android.view.accessibility.AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        val context = AirRuntime.state.value.foregroundContext
+        val window = if (Build.VERSION.SDK_INT >= 30) runCatching { root.window }.getOrNull() else null
+        val onDefaultAppWindow = if (Build.VERSION.SDK_INT >= 30) window?.let {
+            it.displayId == android.view.Display.DEFAULT_DISPLAY &&
+                it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+        } == true else true
+        if (Build.VERSION.SDK_INT < 33) {
+            @Suppress("DEPRECATION")
+            window?.recycle()
+        }
+        if (context.safety == ForegroundSafety.SAFE && root.packageName?.toString() == context.packageName && onDefaultAppWindow)
+            return root
+        recycleRoot(root)
+        return null
+    }
+
+    private fun recycleRoot(root: android.view.accessibility.AccessibilityNodeInfo?) {
+        if (Build.VERSION.SDK_INT < 33) {
+            @Suppress("DEPRECATION")
+            root?.recycle()
+        }
+    }
+
+    private fun rangeAdjustmentConfigured(): Boolean {
+        val mappings = ActionMappingStore(this)
+        return RegisteredGesture.entries.any {
+            val action = mappings.mapping(it)
+            action == AirAction.ADJUST_SELECTED_UP || action == AirAction.ADJUST_SELECTED_DOWN
         }
     }
     private val windowManager: WindowManager by lazy {
@@ -90,6 +180,8 @@ class AirAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         // Create the highlight on main before camera dispatch can read its draw receipt.
         screenNavigator.clear()
+        scanConfig = scanSettings.read()
+        scanSettings.register(scanSettingsListener)
         instance = this
         pointerOverlay = PointerOverlay(this)
         trackingMirror = TrackingMirrorOverlay(this)
@@ -189,9 +281,30 @@ class AirAccessibilityService : AccessibilityService() {
         }
     }
 
-    internal fun dispatchSelectionPinch(expectedEpoch: Long = AirRuntime.actionEpoch, sourceDeadlineMs: Long? = null) =
+    internal fun setScanExposureClock(realtime: Boolean) {
+        if (scanExposureClockAvailable == realtime) return
+        scanExposureClockAvailable = realtime
+        if (!realtime) {
+            scanEvidence.revoke()
+            if (scanConfig.enabled) AirRuntime.invalidatePendingActions(invalidateFrames = false)
+        }
+    }
+
+    internal fun revokeScanHand() = scanEvidence.revoke()
+
+    internal fun observeScanHand(exposedAtNs: Long?, epoch: Long, ownerId: String?, signal: ScanHandSignal): ScanConfirmation? {
+        if (!scanNavigationAllowed()) {
+            scanEvidence.revoke()
+            return null
+        }
+        return scanEvidence.observe(screenNavigator.drawnSelection(), exposedAtNs, SystemClock.elapsedRealtimeNanos(),
+            epoch, ownerId, signal, scanConfig.pace.intervalMs)
+    }
+
+    internal fun dispatchSelectionPinch(expectedEpoch: Long = AirRuntime.actionEpoch, sourceDeadlineMs: Long? = null,
+        scanConfirmation: ScanConfirmation? = null) =
         dispatch(AirAction.SELECT_ITEM, origin = ActionOrigin.POINTER, expectedEpoch = expectedEpoch,
-            sourceDeadlineMs = sourceDeadlineMs)
+            sourceDeadlineMs = sourceDeadlineMs, scanConfirmation = scanConfirmation)
 
     private fun selectionAllowed(): Boolean = isActionAllowed(AirAction.NEXT_ITEM) ||
         (!AirRuntime.pointerEnabled && isActionAllowed(AirAction.SELECT_ITEM, origin = ActionOrigin.POINTER))
@@ -243,8 +356,19 @@ class AirAccessibilityService : AccessibilityService() {
         expectedEpoch: Long = AirRuntime.actionEpoch, sourceDeadlineMs: Long? = null) =
         dispatch(action, tuning, ActionOrigin.GESTURE, expectedEpoch, sourceDeadlineMs)
 
+    internal fun dispatch(action: AirAction, tuning: GestureTuning = GestureTuning(),
+        expectedEpoch: Long = AirRuntime.actionEpoch, sourceDeadlineMs: Long? = null, scanConfirmation: ScanConfirmation?) =
+        dispatch(action, tuning, ActionOrigin.GESTURE, expectedEpoch, sourceDeadlineMs, scanConfirmation = scanConfirmation)
+
+    internal fun dispatchArmedMotion(action: AirAction, expectedEpoch: Long, sourceDeadlineMs: Long) {
+        if (action !in ActionMappingStore.motionActions) return
+        dispatch(action, origin = ActionOrigin.GESTURE, expectedEpoch = expectedEpoch,
+            sourceDeadlineMs = sourceDeadlineMs, protectTouchOwnership = true)
+    }
+
     private fun dispatch(action: AirAction, tuning: GestureTuning = GestureTuning(), origin: ActionOrigin,
-        expectedEpoch: Long, sourceDeadlineMs: Long?, pointerTapContact: PointerTapContactEvidence? = null) {
+        expectedEpoch: Long, sourceDeadlineMs: Long?, pointerTapContact: PointerTapContactEvidence? = null,
+        protectTouchOwnership: Boolean = false, scanConfirmation: ScanConfirmation? = null) {
         val settings = tuning.bounded()
         if (action == AirAction.NONE) return
         val feedbackId = AirRuntime.beginActionFeedback(action)
@@ -252,7 +376,7 @@ class AirAccessibilityService : AccessibilityService() {
         val requestedHotspot = visibleHotspot
         val requestedSearch = if (action == AirAction.SELECT_ITEM) AppSearchActivity.active.get() else null
         val requestedSearchSelection = requestedSearch?.selectionRevision
-        val requestedSelection = if (action == AirAction.SELECT_ITEM && requestedSearch == null)
+        val requestedSelection = if (action.confirmsScreenTarget && requestedSearch == null)
             screenNavigator.drawnSelection() else null
         val diagnosticTarget = requestedHotspot?.takeIf { action.usesPointerTouch && it.epoch == expectedEpoch }?.point
         AergisDevLoop.openAction(feedbackId, SystemClock.uptimeMillis(), action.name,
@@ -269,8 +393,18 @@ class AirAccessibilityService : AccessibilityService() {
             return
         }
         fun sourceIsFresh() = sourceDeadlineMs == null || SystemClock.elapsedRealtime() <= sourceDeadlineMs
+        fun selectionEvidenceValid(): Boolean {
+            if (!scanConfirmationActive && requestedSelection?.timed != true && scanConfirmation == null) return true
+            if (!scanNavigationAllowed()) return false
+            return scanEvidence.accepts(scanConfirmation, requestedSelection, action, origin, expectedEpoch,
+                SystemClock.elapsedRealtimeNanos())
+        }
         if (!sourceIsFresh() || !isActionAllowed(action, expectedEpoch, origin)) {
             recordOutcome(ActionDispatchOutcome.POLICY_DENIED)
+            return
+        }
+        if (protectTouchOwnership && nativeTouchInFlight) {
+            recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
             return
         }
         val dispatchEpoch = expectedEpoch
@@ -297,6 +431,10 @@ class AirAccessibilityService : AccessibilityService() {
                 recordOutcome(ActionDispatchOutcome.POLICY_DENIED)
                 return@post
             }
+            if (protectTouchOwnership && nativeTouchInFlight) {
+                recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
+                return@post
+            }
             if (action == AirAction.POINTER_DRAG && origin == ActionOrigin.POINTER && precisionDrag.isBusy) {
                 recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
                 return@post
@@ -317,7 +455,7 @@ class AirAccessibilityService : AccessibilityService() {
                     return@post
                 }
             }
-            if (action == AirAction.SELECT_ITEM && boundedInput.isBusy) {
+            if (action.confirmsScreenTarget && boundedInput.isBusy) {
                 recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
                 return@post
             }
@@ -333,12 +471,14 @@ class AirAccessibilityService : AccessibilityService() {
                 recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
                 return@post
             }
-            if (action !in setOf(AirAction.NEXT_ITEM, AirAction.PREVIOUS_ITEM, AirAction.SELECT_ITEM)) {
-                screenNavigator.clear(); mainHandler.removeCallbacks(selectionGuard)
+            if (action != AirAction.NEXT_ITEM && action != AirAction.PREVIOUS_ITEM && !action.confirmsScreenTarget) {
+                clearScreenSelection("other_action")
             }
             if (nativeTouch) { coordinateInput = action.usesPointerTouch; nativeOrigin = origin }
             when (action) {
                 AirAction.NONE, AirAction.ARM_MOTION -> Unit
+                AirAction.PAUSE_CONTROL -> recordOutcome(if (GestureCaptureService.pauseControl())
+                    ActionDispatchOutcome.COMPLETED else ActionDispatchOutcome.PLATFORM_UNAVAILABLE)
                 AirAction.CALIBRATE_POINTER -> {
                     cancelPointerTouch()
                     PlatformActions(this, ::recordOutcome).execute(action)
@@ -351,27 +491,51 @@ class AirAccessibilityService : AccessibilityService() {
                     updatePointer(AirRuntime.pointerX, AirRuntime.pointerY, false)
                     recordOutcome(ActionDispatchOutcome.COMPLETED)
                 }
-                AirAction.NEXT_ITEM, AirAction.PREVIOUS_ITEM, AirAction.SELECT_ITEM -> {
+                AirAction.NEXT_ITEM, AirAction.PREVIOUS_ITEM, AirAction.SELECT_ITEM,
+                AirAction.ADJUST_SELECTED_UP, AirAction.ADJUST_SELECTED_DOWN -> {
                     val navigationEpoch = AirRuntime.state.value.selectionEpoch
-                    if (action == AirAction.SELECT_ITEM && (requestedSelection?.epoch != navigationEpoch ||
-                            screenNavigator.drawnSelection() !== requestedSelection)) {
+                    if (action.confirmsScreenTarget && (requestedSelection?.epoch != navigationEpoch ||
+                            screenNavigator.drawnSelection() != requestedSelection || !selectionEvidenceValid())) {
                         recordOutcome(if (requestedSelection == null) ActionDispatchOutcome.PLATFORM_UNAVAILABLE
                             else ActionDispatchOutcome.POLICY_DENIED)
                         return@post
                     }
-                    val accepted = screenNavigator.perform(rootInActiveWindow, action, navigationEpoch, feedbackId) {
-                        sourceIsFresh() && isActionAllowed(action, dispatchEpoch, origin) &&
-                            AirRuntime.state.value.selectionEpoch == navigationEpoch
+                    val startScan = action == AirAction.NEXT_ITEM && scanConfirmationActive
+                    if (startScan && !scanNavigationAllowed()) {
+                        clearScreenSelection("scan_blocked_by_touch")
+                        recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
+                        return@post
+                    }
+                    val accepted = if (startScan) {
+                        scanEvidence.revoke()
+                        scanRefreshPending = false
+                        val nowNs = SystemClock.elapsedRealtimeNanos()
+                        scanDeadlineNs = nowNs + MAX_SCAN_NS
+                        drawDeadlineNs = nowNs + DRAW_TIMEOUT_NS
+                        screenNavigator.startScan(scanRoot(), navigationEpoch, feedbackId)
+                    } else {
+                        if (!action.confirmsScreenTarget) {
+                            scanEvidence.revoke()
+                            scanRefreshPending = false
+                        }
+                        val root = if (requestedSelection?.timed == true) scanRoot() else rootInActiveWindow
+                        screenNavigator.perform(root, action, navigationEpoch, feedbackId,
+                            includeAdjustables = !action.confirmsScreenTarget && rangeAdjustmentConfigured()) {
+                            sourceIsFresh() && isActionAllowed(action, dispatchEpoch, origin) &&
+                                AirRuntime.state.value.selectionEpoch == navigationEpoch &&
+                                screenNavigator.drawnSelection() == requestedSelection && selectionEvidenceValid()
+                        }
                     }
                     mainHandler.removeCallbacks(selectionGuard)
                     selectionEpoch = navigationEpoch
-                    if (screenNavigator.hasSelection) mainHandler.postDelayed(selectionGuard, 100L)
+                    if (!screenNavigator.hasSelection) scanEvidence.revoke()
+                    else mainHandler.postDelayed(selectionGuard, 50L)
                     if (accepted && action == AirAction.SELECT_ITEM) {
                         mainHandler.removeCallbacks(selectionActivationGuard)
                         mainHandler.postDelayed(selectionActivationGuard, 1001L)
                     }
                     recordOutcome(if (!accepted) ActionDispatchOutcome.PLATFORM_UNAVAILABLE
-                        else if (action == AirAction.SELECT_ITEM) ActionDispatchOutcome.SUBMITTED else ActionDispatchOutcome.COMPLETED)
+                        else if (action.confirmsScreenTarget) ActionDispatchOutcome.SUBMITTED else ActionDispatchOutcome.COMPLETED)
                 }
                 AirAction.FOCUS_NEXT, AirAction.FOCUS_PREVIOUS, AirAction.ACTIVATE_FOCUSED -> {
                     val accepted = runCatching { AccessibleNavigation.perform(rootInActiveWindow, action) }.getOrDefault(false)
@@ -549,6 +713,26 @@ class AirAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> {
+                physicalTouchInFlight = true
+                if (scanConfirmationActive || screenNavigator.isScanning) clearScreenSelection("touch_interaction_started")
+                return
+            }
+            AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> {
+                physicalTouchInFlight = false
+                return
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                if (screenNavigator.isScanning) {
+                    val root = scanRoot()
+                    val matches = screenNavigator.matchesScanWindow(root, AirRuntime.state.value.selectionEpoch)
+                    recycleRoot(root)
+                    if (!scanNavigationAllowed() || !matches) clearScreenSelection("scan_window_changed")
+                }
+                return
+            }
+        }
         screenNavigator.observe(event, AirRuntime.state.value.selectionEpoch)
         if (event.packageName?.toString() == packageName) {
             // Output-only feedback/highlight windows are not foreground app changes.
@@ -562,19 +746,23 @@ class AirAccessibilityService : AccessibilityService() {
             if (ownOverlayOverAnotherApp) return
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            screenNavigator.clear()
-            mainHandler.removeCallbacks(selectionGuard)
+            clearScreenSelection("window_changed")
             AirRuntime.setForegroundContext(ForegroundContextPolicy.evaluate(event.packageName, event.className))
+        } else if ((scanConfirmationActive || screenNavigator.isScanning) &&
+            (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED || event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
+            clearScreenSelection("other_interaction")
+        } else if (screenNavigator.isScanning) {
+            scanRefreshPending = true
         } else if (screenNavigator.hasSelection &&
             (selectionEpoch != AirRuntime.state.value.selectionEpoch || !selectionAllowed() ||
                 !screenNavigator.refresh(rootInActiveWindow, AirRuntime.state.value.selectionEpoch))) {
-            screenNavigator.clear()
-            mainHandler.removeCallbacks(selectionGuard)
+            clearScreenSelection("selection_authority_changed")
         }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        clearScreenSelection("display_configuration_changed")
         screenNavigator.close()
         mainHandler.removeCallbacks(selectionActivationGuard)
         boundedInput.cancel()
@@ -590,6 +778,8 @@ class AirAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         feedbackOverlay?.close()
         mainHandler.removeCallbacksAndMessages(null)
+        clearScreenSelection("accessibility_interrupted")
+        physicalTouchInFlight = false
         screenNavigator.close()
         boundedInput.cancel()
         precisionDragActive = false
@@ -605,10 +795,13 @@ class AirAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        scanSettings.unregister(scanSettingsListener)
         feedbackScope.cancel()
         feedbackOverlay?.close()
         feedbackOverlay = null
         mainHandler.removeCallbacksAndMessages(null)
+        clearScreenSelection("accessibility_destroyed")
+        physicalTouchInFlight = false
         screenNavigator.close()
         boundedInput.cancel()
         precisionDragActive = false
@@ -636,5 +829,8 @@ class AirAccessibilityService : AccessibilityService() {
 
         private const val DOUBLE_TAP_GAP_MS = 120L
         private const val SCROLL_DURATION_MS = 280L
+        private const val NS_PER_MS = 1_000_000L
+        private const val DRAW_TIMEOUT_NS = 1_000L * NS_PER_MS
+        private const val MAX_SCAN_NS = 60_000L * NS_PER_MS
     }
 }

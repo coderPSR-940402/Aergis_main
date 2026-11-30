@@ -86,4 +86,19 @@ class GazeValidationTest {
         org.junit.Assert.assertFalse(GazeValidation.passesAssistCheck(List(9) { error(5.1) }))
     }
 
+    @Test fun evidenceRadiusIncludesWorstExposureAndRejectsAnUncoveredConfirmation() {
+        val display = com.airgesture.control.gaze.GazeDisplay(1000, 2000, 0)
+        val good = GazeValidation.measure(.54f, .5f, .5f, .5f, 1000f, 2000f)!!
+        val error = GazeValidation.measure(.56f, .5f, .5f, .5f, 1000f, 2000f)!!
+        val evidence = List(9) { listOf(good) }.toMutableList()
+        evidence[4] = listOf(good, error)
+        val radius = GazeValidation.empiricalRadius(display, evidence)!!
+        assertEquals(.07f, radius, .00001f)
+        val exceeds = GazeValidation.measure(.58f, .5f, .5f, .5f, 1000f, 2000f)!!
+        assertTrue(GazeValidation.isCovered(display, radius, listOf(error)))
+        assertFalse(GazeValidation.isCovered(display, radius, listOf(good, exceeds)))
+        assertFalse(GazeValidation.isCovered(display, radius, null))
+        assertNull(GazeValidation.empiricalRadius(display, evidence.take(8) + null))
+    }
+
 }

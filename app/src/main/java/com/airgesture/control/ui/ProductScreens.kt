@@ -156,7 +156,7 @@ internal fun PrivacyPanel() {
 
 @Composable
 internal fun MotionScreen(entryGestures: List<RegisteredGesture>, onChoose: () -> Unit,
-    onNavigate: (AergisDestination) -> Unit) {
+    onNavigate: (AergisDestination) -> Unit, directionBindings: @Composable () -> Unit = {}) {
     ProductPage(R.string.product_motion) {
         AergisSection(stringResource(R.string.product_motion_title))
         DirectionInstrument(Modifier.fillMaxWidth().height(230.dp))
@@ -171,6 +171,7 @@ internal fun MotionScreen(entryGestures: List<RegisteredGesture>, onChoose: () -
             else entryGestures.forEach { Text(stringResource(gestureLabelRes(it))) }
             AergisButton(onChoose, Modifier.fillMaxWidth(), primary = true) { Text(stringResource(R.string.product_motion_assign)) }
         }
+        directionBindings()
         ProductLink(AergisDestination.MOTION_PRACTICE, stringResource(R.string.product_motion_try), onNavigate)
     }
 }

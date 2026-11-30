@@ -59,6 +59,56 @@ class CalibrationEngineIntegrationTest {
         assertTrue(AirRuntime.pointerTracking)
     }
 
+    @Test fun actualArmedMotionDispatchesOneConfiguredAction() = assertConfiguredRightMotion(pointerEnabled = true)
+
+    @Test fun actualArmedMotionDispatchesOneConfiguredActionWithPointerOff() =
+        assertConfiguredRightMotion(pointerEnabled = false)
+
+    private fun assertConfiguredRightMotion(pointerEnabled: Boolean) {
+        withMappedBackService { shadow ->
+            val context = RuntimeEnvironment.getApplication()
+            AirRuntime.pointerEnabled = pointerEnabled
+            ActionMappingStore(context).setMapping(RegisteredGesture.VICTORY, AirAction.ARM_MOTION)
+            context.getSharedPreferences("aergis_mappings", Context.MODE_PRIVATE).edit()
+                .putString("motion_direction_right", AirAction.HOME.name).commit()
+            performRightMotion()
+
+            assertEquals(listOf(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME), shadow.globalActionsPerformed)
+            assertTrue(shadow.gesturesDispatched.isEmpty())
+        }
+    }
+
+    @Test fun actualDisabledDirectionConsumesTheClutchWithoutDispatching() {
+        withMappedBackService { shadow ->
+            val context = RuntimeEnvironment.getApplication()
+            ActionMappingStore(context).setMapping(RegisteredGesture.VICTORY, AirAction.ARM_MOTION)
+            context.getSharedPreferences("aergis_mappings", Context.MODE_PRIVATE).edit()
+                .putString("motion_direction_right", AirAction.NONE.name)
+                .putString("motion_direction_left", AirAction.HOME.name).commit()
+            performRightMotion()
+            repeat(9) { step ->
+                publish(hand().map { NormalizedLandmark.create(it.x() - .18f + step * .05f, it.y(), it.z()) },
+                    2000L + step * 50L)
+            }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+            assertTrue(shadow.globalActionsPerformed.isEmpty())
+            assertTrue(shadow.gesturesDispatched.isEmpty())
+        }
+    }
+
+    private fun performRightMotion() {
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        primeClassifier()
+        confirmGesture(1300L)
+        for (time in listOf(1450L, 1550L, 1600L)) publish(hand(), time)
+        repeat(5) { step ->
+            val offset = .045f * (step + 1)
+            publish(hand().map { NormalizedLandmark.create(it.x() - offset, it.y(), it.z()) }, 1750L + step * 50L)
+            looper.idle()
+        }
+    }
+
     @Test fun devLoopRecordsClosedContactEvenWhenClickingIsDisabled() {
         val context = RuntimeEnvironment.getApplication() as Context
         AergisDevLoop.start(context)

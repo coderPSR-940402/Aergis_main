@@ -2,45 +2,56 @@ package com.airgesture.control.gaze
 
 import kotlin.math.abs
 
-/**
- * Stable, fresh, distinct exposure-time samples from the current target only.
- * These authorize calibration capture, never pointer movement or Android actions.
- */
+/** Exposure-time fixation evidence for one painted target. */
 internal object GazeCapturePolicy {
-    const val TARGET_SETTLE_MS = 1800L
-    private const val FRESH_MS = 800L
-    private const val LAST_SAMPLE_MS = 250L
+    const val MIN_SAMPLES = 5
+    private const val MIN_DWELL_MS = 400L
+    internal const val FINAL_SAMPLE_MS = 250L
 
-    fun stableMedian(observations: List<GazeLab.Observation>, nowMs: Long,
-        targetShownAtMs: Long): DoubleArray? {
-        if (nowMs < targetShownAtMs) return null
-        // A missing or corrupted current-target frame breaks stable fixation.
-        // Never manufacture five clean samples by silently ignoring bad ones.
-        if (observations.any { sample ->
-            sample.uptimeMs in targetShownAtMs..nowMs &&
-                nowMs - sample.uptimeMs <= FRESH_MS &&
-                (sample.features == null || sample.features.size != 4 ||
-                    sample.features.any { !it.isFinite() })
-        }) return null
-        val fresh = observations.filter { sample ->
-            sample.features?.let { values -> values.size == 4 && values.all(Double::isFinite) } == true &&
-                sample.uptimeMs in targetShownAtMs..nowMs && nowMs - sample.uptimeMs <= FRESH_MS
-        }
-        if (fresh.size < 5 || fresh.map { it.uptimeMs }.distinct().size < 5 ||
-            nowMs - fresh.last().uptimeMs > LAST_SAMPLE_MS) return null
-        val center = DoubleArray(4) { i ->
-            fresh.map { it.features!![i] }.sorted()[fresh.size / 2]
-        }
-        if (fresh.any { observation ->
-            (0..3).any { i ->
-                abs(observation.features!![i] - center[i]) > if (i < 2) .04 else .035
-            }
-        }) return null
-        return center
+    enum class Pace(val settleMs: Long, val windowMs: Long, val maxGapMs: Long, val timeoutMs: Long) {
+        STANDARD(800L, 1_550L, 330L, 6_500L),
+        EXTRA_TIME(1_250L, 2_000L, 430L, 9_000L)
     }
 
-    fun automaticCapture(observations: List<GazeLab.Observation>, nowMs: Long,
-        targetShownAtMs: Long): DoubleArray? =
-        if (nowMs >= targetShownAtMs && nowMs - targetShownAtMs >= TARGET_SETTLE_MS)
-            stableMedian(observations, nowMs, targetShownAtMs) else null
+    data class Fixation(
+        val features: DoubleArray,
+        val posture: GazeCalibration.Posture?,
+        val exposures: List<GazeLab.Observation>
+    )
+
+    fun fixation(observations: List<GazeLab.Observation>, nowMs: Long, targetShownAtMs: Long,
+        pace: Pace, automatic: Boolean): Fixation? {
+        if (nowMs - targetShownAtMs !in 0L until pace.timeoutMs) return null
+        val start = targetShownAtMs + if (automatic) pace.settleMs else 0L
+        val tail = ArrayList<GazeLab.Observation>()
+        for (sample in observations.asReversed()) {
+            if (sample.uptimeMs < start || nowMs - sample.uptimeMs > pace.windowMs) break
+            if (sample.uptimeMs > nowMs || sample.features?.let { it.size == 4 && it.all(Double::isFinite) } != true) break
+            val later = tail.lastOrNull()
+            if (later == null && nowMs - sample.uptimeMs > FINAL_SAMPLE_MS ||
+                later != null && later.uptimeMs - sample.uptimeMs !in 1L..pace.maxGapMs) break
+            tail.add(sample)
+        }
+        if (tail.size < MIN_SAMPLES || tail.first().uptimeMs - tail.last().uptimeMs < MIN_DWELL_MS) return null
+        val center = DoubleArray(4) { i -> median(tail.map { it.features!![i] }) }
+        if (tail.any { sample -> center.indices.any { i ->
+                abs(sample.features!![i] - center[i]) > if (i < 2) .04 else .035
+            } }) return null
+        val postures = tail.mapNotNull(GazeLab.Observation::posture)
+        val posture = if (postures.size == tail.size) {
+            GazeCalibration.Posture(median(postures.map { it.scale }), median(postures.map { it.yaw }),
+                median(postures.map { it.pitch }), median(postures.map { it.roll })).also { middle ->
+                if (postures.any { !middle.near(it) }) return null
+            }
+        } else null
+        return Fixation(center, posture, tail.asReversed().toList())
+    }
+
+    fun stableMedian(observations: List<GazeLab.Observation>, nowMs: Long, targetShownAtMs: Long): DoubleArray? =
+        fixation(observations, nowMs, targetShownAtMs, Pace.STANDARD, automatic = false)?.features
+
+    fun automaticCapture(observations: List<GazeLab.Observation>, nowMs: Long, targetShownAtMs: Long): DoubleArray? =
+        fixation(observations, nowMs, targetShownAtMs, Pace.STANDARD, automatic = true)?.features
+
+    private fun median(values: List<Double>): Double = values.sorted()[values.size / 2]
 }

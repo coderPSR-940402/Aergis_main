@@ -19,19 +19,21 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.hypot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Opt-in consumers of copied frames from the app's one hand-camera session. */
 internal object GazeLab {
-    data class Observation(val features: DoubleArray?, val uptimeMs: Long, val message: String)
+    data class Observation(val features: DoubleArray?, val uptimeMs: Long, val message: String,
+        val posture: GazeCalibration.Posture? = null)
     data class Settings(val display: GazeDisplay? = null, val enabled: Boolean = false)
     data class LiveContext(val display: GazeDisplay, val inputEpoch: Long, val actionEpoch: Long)
+    data class QualifiedCalibration(val model: GazeCalibration.Model, val radius: Float)
+    data class AssistEstimate(val point: Point, val radius: Float)
 
     private val mutableSettings = MutableStateFlow(Settings())
     val settings = mutableSettings.asStateFlow()
-    private var model: GazeCalibration.Model? = null
+    private var calibration: QualifiedCalibration? = null
     @Volatile private var listener: ((Observation) -> Unit)? = null
     private var worker: Worker? = null
     private var liveContext: LiveContext? = null
@@ -49,14 +51,15 @@ internal object GazeLab {
         }, "AergisGaze")
     }.apply { allowCoreThreadTimeOut(true) }
 
-    @Synchronized fun saveCalibration(display: GazeDisplay, candidate: GazeCalibration.Model) {
-        model = candidate
+    @Synchronized fun saveCalibration(display: GazeDisplay, candidate: QualifiedCalibration) {
+        if (!candidate.radius.isFinite() || candidate.radius <= 0f || candidate.radius >= GazeAimAssist.NEARBY_RADIUS) return
+        calibration = candidate
         mutableSettings.value = Settings(display)
         clearLive()
     }
 
     @Synchronized fun clearCalibration() {
-        model = null
+        calibration = null
         mutableSettings.value = Settings()
         clearLive()
     }
@@ -91,10 +94,14 @@ internal object GazeLab {
         retireWorker()
     }
 
-    @Synchronized fun estimate(context: LiveContext, now: Long): Point? {
+    @Synchronized fun estimate(context: LiveContext, now: Long): AssistEstimate? {
         if (context != liveContext) return null
-        return signal.estimate(now)
+        val active = calibration ?: return null
+        return signal.estimate(now)?.let { AssistEstimate(it, active.radius) }
     }
+
+    @Synchronized fun calibrationFor(display: GazeDisplay): QualifiedCalibration? =
+        calibration.takeIf { settings.value.display == display }
 
     @Synchronized fun signalSnapshot(context: LiveContext, now: Long): LiveGazeSignal.Snapshot? {
         if (context != liveContext) return null
@@ -126,7 +133,7 @@ internal object GazeLab {
             }
             val activeWorker = worker ?: Worker(context.applicationContext).also { worker = it }
             val token = generation
-            Triple(activeWorker, token, if (lab) 100L else 150L)
+            Triple(activeWorker, token, if (lab) 140L else 150L)
         }
         session.first.offer(frame, timestamp, ageMs, session.second, session.third)
     }
@@ -144,7 +151,8 @@ internal object GazeLab {
             if (token != generation) return
             val active = liveContext
             if (active != null) {
-                val point = observation.features?.let { model?.estimate(it) }?.let { Point(it.first, it.second) }
+                val point = observation.features?.let { calibration?.model?.estimate(it, observation.posture) }
+                    ?.let { Point(it.first, it.second) }
                 signal.accept(point, observation.uptimeMs, active.display)
             }
             listener
@@ -225,25 +233,13 @@ internal object GazeLab {
                     val points = faces.singleOrNull()?.map {
                         CameraCoordinateTransform.toUpright(it.x(), it.y(), it.z(), rotation)
                     }
-                    val features = if (points != null && points.size >= 478) {
-                        fun eye(a: Int, b: Int, iris: Int, top: Int, bottom: Int): Pair<Double, Double>? {
-                            val p = points[a]; val q = points[b]; val center = points[iris]
-                            val dx = (q.x-p.x).toDouble(); val dy = (q.y-p.y).toDouble()
-                            val size = hypot(dx,dy)
-                            if (size < .015 || hypot((points[top].x-points[bottom].x).toDouble(),
-                                    (points[top].y-points[bottom].y).toDouble()) / size < .08) return null
-                            val ex = center.x-p.x; val ey = center.y-p.y
-                            return ((ex*dx+ey*dy)/(size*size)) to ((-ex*dy+ey*dx)/(size*size))
-                        }
-                        val left = eye(33,133,468,159,145); val right = eye(362,263,473,386,374)
-                        if (left == null || right == null) null else doubleArrayOf(
-                            (left.first+right.first)/2, (left.second+right.second)/2,
-                            points[1].x.toDouble(), points[1].y.toDouble()).takeIf { f -> f.all { it.isFinite() } }
-                    } else null
-                    if (!closed && SystemClock.uptimeMillis()-capturedAt <= 350L)
-                        receive(token, Observation(features, capturedAt,
-                            context.getString(if (features == null) R.string.gaze_face_unavailable else R.string.gaze_eyes_detected)))
-                    else if (!closed) receive(token, Observation(null, capturedAt, context.getString(R.string.gaze_sample_stale)))
+                    if (!closed) {
+                        val observation = if (SystemClock.uptimeMillis() - capturedAt <= 350L) {
+                            val aspect = CameraCoordinateTransform.uprightAspectRatio(width, height, rotation)
+                            GazeFaceGeometry.observe(points, aspect, capturedAt)
+                        } else Observation(null, capturedAt, "Eye sample arrived late. Try Extra time.")
+                        receive(token, observation)
+                    }
                 } catch (failure: Throwable) {
                     if (failure !is RuntimeException && failure !is LinkageError) throw failure
                     retryAt = SystemClock.uptimeMillis() + 2000L

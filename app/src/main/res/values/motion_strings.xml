@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="motion_bindings_title">Direction assignments</string>
+    <string name="motion_bindings_help">Each armed movement uses its assigned action once. Choose Disabled to skip a direction.</string>
+    <string name="motion_move_left">Move left</string>
+    <string name="motion_move_right">Move right</string>
+    <string name="motion_move_up">Move up</string>
+    <string name="motion_move_down">Move down</string>
+</resources>

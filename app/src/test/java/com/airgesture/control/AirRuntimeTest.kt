@@ -14,6 +14,28 @@ import org.robolectric.shadows.ShadowSystemClock
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AirRuntimeTest {
+    @Test fun mappedPauseRevokesQueuedInputAndRequiresAnArmedLiveSession() {
+        val oldMode = AirRuntime.controlMode
+        val oldRunning = AirRuntime.running
+        val oldPointer = AirRuntime.state.value.pointer
+        try {
+            AirRuntime.running = true
+            AirRuntime.controlMode = ControlMode.READY
+            assertFalse(AirRuntime.pauseArmedControl())
+            AirRuntime.controlMode = ControlMode.ARMED
+            AirRuntime.setPointerState(.5f, .5f, true)
+            val epoch = AirRuntime.actionEpoch
+            assertTrue(AirRuntime.pauseArmedControl())
+            assertEquals(ControlMode.PAUSED, AirRuntime.controlMode)
+            assertTrue(AirRuntime.actionEpoch > epoch)
+            assertFalse(AirRuntime.state.value.pointer.tracking)
+            assertFalse(AirRuntime.pauseArmedControl())
+        } finally {
+            AirRuntime.running = oldRunning
+            AirRuntime.controlMode = oldMode
+            AirRuntime.setPointerState(oldPointer.x, oldPointer.y, oldPointer.tracking)
+        }
+    }
     @Test fun returningToTheSameControlModeCannotReauthorizeOldCameraInput() {
         val previous = AirRuntime.controlMode
         try {

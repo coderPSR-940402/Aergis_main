@@ -3,6 +3,17 @@ import com.airgesture.control.gaze.GazeCalibration
 import org.junit.Assert.*
 import org.junit.Test
 class GazeCalibrationTest {
+    @Test fun regularizationDoesNotFlattenUsableNarrowEyeMotion() {
+        val fit = GazeCalibration()
+        val points = listOf(.15, .5, .85)
+        val samples = points.flatMap { x -> points.map { y ->
+            GazeCalibration.Sample(doubleArrayOf(.45 + .05 * x, .12 + .045 * y, .5, .5), x, y)
+        } }
+        assertTrue(fit.fit(samples))
+        val predicted = fit.estimate(doubleArrayOf(.46, .156, .5, .5))!!
+        assertEquals(.2f, predicted.first, .015f)
+        assertEquals(.8f, predicted.second, .015f)
+    }
     @Test fun personalizedFitPredictsAHeldOutTarget() {
         val fit = GazeCalibration()
         val samples = listOf(.1, .5, .9).flatMap { x -> listOf(.1, .5, .9).map { y ->
@@ -33,5 +44,19 @@ class GazeCalibrationTest {
         val prediction = fit.estimate(doubleArrayOf(.3, .7, 0.0, 0.0))!!
         assertEquals(.3f, prediction.first, .08f)
         assertEquals(.7f, prediction.second, .08f)
+    }
+
+    @Test fun unfamiliarPostureRejectsAnOtherwiseValidIrisEstimate() {
+        val fit = GazeCalibration()
+        val posture = GazeCalibration.Posture(.20, .01, .46, .02)
+        val samples = listOf(.1, .5, .9).flatMap { x -> listOf(.1, .5, .9).map { y ->
+            GazeCalibration.Sample(doubleArrayOf(x, y, .5, .5), x, y, posture)
+        } }
+        assertTrue(fit.fit(samples))
+        val eyes = doubleArrayOf(.3, .7, .5, .5)
+        assertNotNull(fit.model!!.estimate(eyes, posture))
+        assertNull(fit.model!!.estimate(eyes, posture.copy(yaw = .13)))
+        assertNull(fit.model!!.estimate(eyes, posture.copy(scale = .27)))
+        assertNull(fit.model!!.estimate(eyes, null))
     }
 }
