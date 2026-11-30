@@ -383,14 +383,18 @@ class MainActivity : ComponentActivity() {
                     AergisDestination.PRACTICE -> ProductPage(R.string.product_practice) {
                         RehearsalStatus()
                         TrackingReadiness(navigate)
+                        PracticeExperiments()
+                        ProductSectionTitle(R.string.secondary_pointer_practice)
                         AergisPanel {
                             AergisSection(stringResource(R.string.product_reach_preview), stringResource(R.string.product_practice_help))
                             CalibrationPreview(rawCoordinates = false, profile = calibrationDraft.takeIf { calibrationEnabled })
                         }
-                        PracticeExperiments()
-                        ProductLink(AergisDestination.GUIDED_CONTROLS, stringResource(R.string.guided_controls_description), navigate)
-                        ProductLink(AergisDestination.LEARN, stringResource(R.string.product_learn_help), navigate)
-                        ProductLink(AergisDestination.CALIBRATION, stringResource(R.string.product_calibration_optional), navigate)
+                        ProductSectionTitle(R.string.secondary_practice_guides)
+                        ProductLinkGroup(listOf(
+                            AergisDestination.LEARN to R.string.product_learn_help,
+                            AergisDestination.GUIDED_CONTROLS to R.string.guided_controls_description,
+                            AergisDestination.CALIBRATION to R.string.product_calibration_optional
+                        ), navigate)
                     }
                     AergisDestination.LIVE -> TrackingScreen(navigate)
                     AergisDestination.MOTION -> MotionScreen(
@@ -560,18 +564,25 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SettingsScreen(navigate: (AergisDestination) -> Unit) {
-        ProductPage(R.string.product_settings, R.string.product_settings_kicker) {
-            AergisSection(stringResource(R.string.product_settings_input_group))
+        ProductPage(R.string.product_settings) {
+            ProductSectionTitle(R.string.product_settings_input_group)
             AergisPanel { HandPreferencePanel() }
+            ProductLinkGroup(listOf(
+                AergisDestination.PRECISION to R.string.product_precision_help,
+                AergisDestination.GUIDED_CONTROLS to R.string.guided_controls_description
+            ), navigate)
+            ProductSectionTitle(R.string.secondary_accessibility)
             SemanticScanSettingsPanel()
-            ProductLink(AergisDestination.GUIDED_CONTROLS, stringResource(R.string.guided_controls_description), navigate)
-            ProductLink(AergisDestination.PRECISION, stringResource(R.string.product_precision_help), navigate)
-            AergisSection(stringResource(R.string.product_device_setup))
-            ProductLink(AergisDestination.PERMISSIONS, stringResource(R.string.product_setup_permissions_help), navigate)
-            ProductLink(AergisDestination.WELCOME, stringResource(R.string.product_setup_start), navigate)
-            AergisSection(stringResource(R.string.product_support))
-            ProductLink(AergisDestination.ADVANCED, stringResource(R.string.product_advanced_settings_help), navigate)
-            ProductLink(AergisDestination.ABOUT, stringResource(R.string.app_tagline), navigate)
+            ProductSectionTitle(R.string.product_device_setup)
+            ProductLinkGroup(listOf(
+                AergisDestination.PERMISSIONS to R.string.product_setup_permissions_help,
+                AergisDestination.WELCOME to R.string.secondary_setup_guide
+            ), navigate)
+            ProductSectionTitle(R.string.product_support)
+            ProductLinkGroup(listOf(
+                AergisDestination.ADVANCED to R.string.product_advanced_settings_help,
+                AergisDestination.ABOUT to R.string.secondary_about_description
+            ), navigate)
         }
     }
 
@@ -591,44 +602,30 @@ class MainActivity : ComponentActivity() {
         }
         val assigned = bindings.values.count { it != AirAction.NONE }
         val term = query.trim()
-        val rows = bindings.entries.sortedBy { it.value == AirAction.NONE }.filter { (gesture, action) ->
+        val rows = bindings.entries.filter { (gesture, action) ->
             (stringResource(gestureLabelRes(gesture)).contains(term, ignoreCase = true) ||
                 actionLabel(action).contains(term, ignoreCase = true)) &&
                 (filter == 0 || (filter == 1) == (action != AirAction.NONE))
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                Row(
-                    Modifier.fillMaxWidth().background(AergisColors.Raised, AergisShapes.Stage).padding(16.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        ProductHeading(R.string.product_gestures, R.string.product_gesture_kicker)
-                        Text(stringResource(R.string.product_assigned_count, assigned, bindings.size),
-                            color = AergisColors.Purple, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.25f) {
-                        HandDiagram(RegisteredGesture.VICTORY, Modifier.size(92.dp))
-                    }
-                }
+        val (newGestures, otherGestures) = rows.partition { it.key.isSupplemental }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item(key = "heading") {
+                ProductHeading(R.string.product_gestures)
+                Text(stringResource(R.string.library_mapping_summary, assigned, bindings.size),
+                    color = AergisColors.Muted, style = MaterialTheme.typography.bodyMedium)
             }
-            item {
+            item(key = "search") {
                 androidx.compose.material3.OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.product_search_gestures)) }, singleLine = true)
+                    label = { Text(stringResource(R.string.product_search_gestures)) }, singleLine = true,
+                    shape = AergisShapes.Control)
             }
-            item { AergisSegmentedTabs(listOf(stringResource(R.string.product_filter_all),
-                stringResource(R.string.product_filter_assigned), stringResource(R.string.product_filter_unassigned)), filter, { filter = it }) }
-            item {
-                AergisPanel {
-                    AergisSettingRow(stringResource(R.string.product_mapped_actions),
-                        stringResource(R.string.product_gesture_switch_help), gesturesEnabled, ::setGestureActions)
-                }
+            item(key = "filter") {
+                AergisSegmentedTabs(listOf(stringResource(R.string.product_filter_all),
+                    stringResource(R.string.product_filter_assigned), stringResource(R.string.product_filter_unassigned)),
+                    filter, { filter = it })
             }
-            item { ProductLink(AergisDestination.GUIDED_CONTROLS, stringResource(R.string.guided_controls_description), navigate) }
-            item { ProductLink(AergisDestination.LEARN, stringResource(R.string.product_learn_help), navigate) }
-            if (rows.isEmpty()) item {
+            if (rows.isEmpty()) item(key = "empty") {
                 AergisPanel {
                     Text(stringResource(R.string.product_no_matches), color = AergisColors.Muted)
                     AergisButton({ query = ""; filter = 0 }, Modifier.fillMaxWidth()) {
@@ -636,29 +633,55 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            if (term.isEmpty()) item(key = "navigation-preset") {
-                AergisButton({ presetExpanded = !presetExpanded }, Modifier.fillMaxWidth()) {
-                    Text(stringResource(if (presetExpanded) R.string.product_hide_navigation_preset else R.string.product_navigation_preset))
+            if (newGestures.isNotEmpty()) {
+                item(key = "live-gestures") {
+                    AergisSection(stringResource(R.string.library_extra_gestures), stringResource(R.string.library_extra_help))
                 }
-                if (presetExpanded) AergisPanel(Modifier.padding(top = 8.dp)) {
-                    Text(stringResource(R.string.touch_free_preset_help), color = AergisColors.Muted)
-                    AergisButton(onClick = {
-                        TouchFreeNavigationPreset.apply(ActionMappingStore(this@MainActivity))
-                        presetApplied = true
-                        mappingsVersion++
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.touch_free_preset_apply))
+                newGestures.forEach { (gesture, action) -> item(key = gesture.name) { MappingRow(gesture, action, onEdit) } }
+            }
+            if (term.isEmpty() && filter == 0) {
+                item(key = "gesture-switch") {
+                    AergisPanel {
+                        AergisSettingRow(stringResource(R.string.product_mapped_actions),
+                            stringResource(R.string.product_gesture_switch_help), gesturesEnabled, ::setGestureActions)
                     }
-                    if (presetApplied) {
-                        Text(
-                            if (missingPresetActions.isEmpty()) stringResource(R.string.touch_free_preset_complete)
-                            else stringResource(R.string.touch_free_preset_missing, missingPresetLabels),
-                            color = if (missingPresetActions.isEmpty()) AergisColors.Muted else AergisColors.Caution
-                        )
+                }
+                item(key = "guided-setup") {
+                    ProductLink(AergisDestination.GUIDED_CONTROLS, stringResource(R.string.guided_controls_description), navigate)
+                }
+            }
+            if (newGestures.isNotEmpty() && otherGestures.isNotEmpty()) item(key = "gesture-divider") {
+                AergisSection(stringResource(R.string.library_other_gestures))
+            }
+            otherGestures.sortedBy { it.value == AirAction.NONE }.forEach { (gesture, action) ->
+                item(key = gesture.name) { MappingRow(gesture, action, onEdit) }
+            }
+            if (term.isEmpty() && filter == 0) {
+                item(key = "practice") { ProductLink(AergisDestination.LEARN, stringResource(R.string.product_learn_help), navigate) }
+                item(key = "motion") { ProductLink(AergisDestination.MOTION, stringResource(R.string.product_motion_tile), navigate) }
+                item(key = "navigation-preset") {
+                    AergisButton({ presetExpanded = !presetExpanded }, Modifier.fillMaxWidth()) {
+                        Text(stringResource(if (presetExpanded) R.string.product_hide_navigation_preset else R.string.product_navigation_preset))
+                    }
+                    if (presetExpanded) AergisPanel(Modifier.padding(top = 8.dp)) {
+                        Text(stringResource(R.string.touch_free_preset_help), color = AergisColors.Muted)
+                        AergisButton(onClick = {
+                            TouchFreeNavigationPreset.apply(ActionMappingStore(this@MainActivity))
+                            presetApplied = true
+                            mappingsVersion++
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.touch_free_preset_apply))
+                        }
+                        if (presetApplied) {
+                            Text(
+                                if (missingPresetActions.isEmpty()) stringResource(R.string.touch_free_preset_complete)
+                                else stringResource(R.string.touch_free_preset_missing, missingPresetLabels),
+                                color = if (missingPresetActions.isEmpty()) AergisColors.Muted else AergisColors.Caution
+                            )
+                        }
                     }
                 }
             }
-            rows.forEach { (gesture, action) -> item(key = gesture.name) { MappingRow(gesture, action, onEdit) } }
         }
     }
 
@@ -673,6 +696,7 @@ class MainActivity : ComponentActivity() {
         val testing by TestingTools.state.collectAsStateWithLifecycle()
         ProductPage(R.string.product_precision) {
             Text(stringResource(R.string.product_pointer_explainer), color = AergisColors.Muted)
+            ProductSectionTitle(R.string.secondary_pointer_controls)
             AergisPanel {
                 AergisSettingRow(stringResource(R.string.pointer_mode), stringResource(R.string.pointer_mode_description), pointerEnabled) {
                     pointerEnabled = it
@@ -700,11 +724,13 @@ class MainActivity : ComponentActivity() {
                     AirAccessibilityService.instance?.cancelPointerTouch()
                 }
             }
-            ProductLink(AergisDestination.CALIBRATION, stringResource(R.string.product_calibration_optional), navigate)
-            ProductLink(AergisDestination.PRACTICE, stringResource(R.string.product_practice_help), navigate)
-            ProductLink(AergisDestination.LIVE, stringResource(R.string.product_live_help), navigate)
+            ProductSectionTitle(R.string.secondary_pointer_tuning)
+            ProductLinkGroup(listOf(
+                AergisDestination.CALIBRATION to R.string.product_calibration_optional,
+                AergisDestination.PRACTICE to R.string.product_practice_help,
+                AergisDestination.LIVE to R.string.product_live_help
+            ), navigate)
             GazeAssistPanel()
-
         }
     }
 

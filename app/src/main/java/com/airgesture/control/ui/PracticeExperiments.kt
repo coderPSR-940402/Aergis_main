@@ -3,12 +3,19 @@ package com.airgesture.control.ui
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -25,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -68,18 +77,33 @@ internal fun PracticeExperiments() {
         }
     }
 
-    AergisPanel {
-        AergisSection(stringResource(R.string.practice_trials_title), stringResource(R.string.practice_trials_help))
-        val running = active
-        if (running == null) {
-            if (!ready) Text(stringResource(R.string.practice_trials_camera), color = AergisColors.Muted)
-            PracticeTrial.entries.forEach { trial ->
-                AergisButton(onClick = { PracticeRuntime.start(trial, packageName) },
-                    modifier = Modifier.fillMaxWidth(), enabled = ready && activityFocused) {
-                    Text(stringResource(practiceLabel(trial)))
+    ProductSectionTitle(R.string.practice_camera_heading)
+    val running = active
+    if (running == null) {
+        Text(stringResource(if (ready) R.string.practice_choose_exercise else R.string.practice_camera_required),
+            color = AergisColors.Muted, style = MaterialTheme.typography.bodyMedium)
+        Surface(Modifier.fillMaxWidth(), shape = AergisShapes.Card, color = AergisColors.Surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, AergisColors.Outline)) {
+            Column {
+                PracticeTrial.entries.forEachIndexed { index, trial ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = AergisColors.Outline)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                        .clickable(enabled = ready && activityFocused, role = Role.Button,
+                            onClick = { PracticeRuntime.start(trial, packageName) })
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(stringResource(practiceLabel(trial)), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(practiceHelp(trial)), style = MaterialTheme.typography.bodySmall,
+                                color = AergisColors.Muted)
+                        }
+                        AergisIcon(AergisGlyph.ARROW, Modifier.size(18.dp), AergisColors.Muted)
+                    }
                 }
             }
-        } else {
+        }
+    } else {
+        AergisPanel {
             ActivePractice(running)
             AergisButton(onClick = PracticeRuntime::stop, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.practice_trial_stop))
@@ -91,11 +115,13 @@ internal fun PracticeExperiments() {
 
 @Composable
 private fun ActivePractice(state: PracticeState) {
-    Text(stringResource(practiceLabel(state.trial)))
-    Text(stringResource(practiceHelp(state.trial)), color = AergisColors.Muted)
+    AergisSection(stringResource(practiceLabel(state.trial)), stringResource(practiceHelp(state.trial)))
     if (state.trial == PracticeTrial.ISOLATED_TIP) TipPracticeTarget(state)
-    Text(stringResource(practiceFeedback(state.feedback)), color = AergisColors.Yellow,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    Surface(color = AergisColors.Raised, shape = AergisShapes.Control) {
+        Text(stringResource(practiceFeedback(state.feedback)), color = AergisColors.Yellow,
+            modifier = Modifier.fillMaxWidth().padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.titleSmall)
+    }
     val teaching = state.teaching
     if (teaching != null) {
         TeachMovement(teaching)

@@ -82,6 +82,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     private val directMotion = DirectMotionController()
     private val staticConfirmation = StaticPoseConfirmation()
     private val gestureTransaction = GestureTransactionStateMachine()
+    private val supplementalGestures = SupplementalGestureDetector()
+    private var supplementalAnchor: PointerCoordinateMapper.Point? = null
     // Camera age remains bounded for every pointer sample. Classifier commands use the
     // stricter age limit; deliberate pointer pinches follow the displayed pointer stream.
     private val freshnessPolicy = VisionResultFreshnessPolicy(POINTER_MAX_AGE_MS, POINTER_MAX_GAP_MS)
@@ -668,6 +670,36 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         }
         val mappedDecision = interpreter.interpret(GestureSignal(gestureName, gestureScore))
         val decision = mappedDecision.copy(action = GestureActionPolicy.resolve(mappedDecision.action, pointerActive))
+        val hasSupplementalMapping = RegisteredGesture.supplemental.any { mappings.mapping(it) != AirAction.NONE }
+        val serviceAtFrame = AirAccessibilityService.instance
+        fun eligibleSupplemental(gesture: RegisteredGesture): Boolean {
+            val action = GestureActionPolicy.resolve(mappings.mapping(gesture), pointerActive)
+            return GestureActionPolicy.isClassifierActionEnabled(AirRuntime.gesturesEnabled, action, pointerActive, gesture) &&
+                (!action.usesPointerTouch || AirRuntime.pointerClickingEnabled)
+        }
+        val supplemental = if (hasSupplementalMapping && AirRuntime.gesturesEnabled && controlSafe && actionsFresh &&
+            handSelection != null && !mappingChanged && !ownerChanged && !filterChanged && !motionWasActive &&
+            !partialHand && !pinchDragRequested && !interpreter.hasPendingTap &&
+            serviceAtFrame?.nativeTouchInFlight != true && !selectionPinch.isPointerLocked) {
+            val depthScale = if (rotationDegrees % 180 != 0) 1f else frameAspectRatio
+            val contact = SupplementalGestureGeometry.contact(reusablePointsList, frameAspectRatio, depthScale)
+            val tilt = SupplementalGestureGeometry.tilt(reusablePointsList, frameAspectRatio)
+            val legacyCanFire = gestureScore.isFinite() && gestureScore >= (gestureTuning?.confidencePercent ?: 65) / 100f &&
+                GestureActionPolicy.isClassifierActionEnabled(true, decision.action, pointerActive, registeredGesture)
+            supplementalGestures.update(timestamp, commandOwnerId, pointerEpoch, contact, tilt, legacyCanFire,
+                ::eligibleSupplemental)
+        } else {
+            supplementalGestures.reset()
+            null
+        }
+        val supplementalAction = supplemental?.let { GestureActionPolicy.resolve(mappings.mapping(it.gesture), pointerActive) }
+        if (supplemental == null || supplemental.started) supplementalAnchor = null
+        if (supplemental?.started == true && supplementalAction?.usesPointerTouch == true) {
+            val cursor = AirRuntime.pointerSnapshot()
+            if (cursor.tracking && serviceAtFrame?.isVisibleTapTargetReady(pointerEpoch, cursor.x, cursor.y) == true)
+                supplementalAnchor = PointerCoordinateMapper.Point(cursor.x, cursor.y)
+        }
+        if (supplemental != null) AirRuntime.lastGesture = supplemental.gesture.signalName
         var scanConfirmation: ScanConfirmation? = null
         var pinchInProgress = motionWasActive
         var pointerTouchSubmitted = false
@@ -741,10 +773,10 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             // Hold the last translation during native touch. Only hand motion can
             // move an active drag or alter the existing pinch/dispatch state.
             val aimed = gazeAimAssist.update(candidate, timestamp, gaze?.point,
-                hold = !trusted || dragging || service?.nativeTouchInFlight == true || (touchAllowed &&
+                hold = !trusted || dragging || supplementalAnchor != null || service?.nativeTouchInFlight == true || (touchAllowed &&
                     (processed.isPinchApproaching || processed.isPinchPressed || interpreter.hasPendingTap)),
                 display = display, uncertaintyRadius = gaze?.radius)
-            val stabilized = if (dragging && pointerTouchTracking && trusted) {
+            val standardStabilized = if (dragging && pointerTouchTracking && trusted) {
                 AirRuntime.pointerInteraction = PointerInteractionPhase.DRAGGING
                 // A drag no longer uses the pickup anchor. Clearing it prevents
                 // the next open-hand frame from snapping back to the pickup point.
@@ -771,6 +803,11 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 if (!motionWasActive) resetPointerTouch()
                 aimed
             }
+            // Keep the displayed target still through a deliberate alternate contact.
+            // Main pointer actions keep priority and can never share this anchor.
+            if (!trusted || pinchInProgress || processed.isPinchApproaching || processed.isPinchPressed ||
+                service?.nativeTouchInFlight == true) supplementalAnchor = null
+            val stabilized = supplementalAnchor ?: standardStabilized
             fun point(p: PointerCoordinateMapper.Point) = org.json.JSONObject()
                 .put("x", DiagnosticFrameData.number(p.x)).put("y", DiagnosticFrameData.number(p.y))
             diagnosticTrace?.put("uprightTip", point(PointerCoordinateMapper.Point(rawTip.x, rawTip.y)))
@@ -918,6 +955,9 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 val signal = when {
                     motionWasActive || !actionsFresh -> ScanHandSignal.Uncertain
                     clearContact -> ScanHandSignal.Candidate(AirAction.SELECT_ITEM, ActionOrigin.POINTER, "thumb_middle")
+                    pinchOpen && supplemental != null && supplementalAction != null &&
+                        supplementalAction in SCAN_CONFIRMATION_ACTIONS ->
+                        ScanHandSignal.Candidate(supplementalAction, ActionOrigin.GESTURE, supplemental.gesture.name)
                     pinchOpen && semanticPose && confidentPose && registeredGesture != null && AirRuntime.gesturesEnabled ->
                         ScanHandSignal.Candidate(decision.action, ActionOrigin.GESTURE, registeredGesture.name)
                     pinchOpen && confidentPose && !semanticPose && (registeredGesture != null || gestureName == "None") ->
@@ -981,10 +1021,10 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 AirRuntime.pointerEnabled, indexTip != null, selectedPoseEvidence)
         val confirmedPose = staticConfirmation.accept(registeredGesture?.name ?: gestureName.takeUnless { it == "None" },
             commandOwnerId, pointerEpoch, timestamp,
-            commandTracking && !pinchInProgress && gestureScore.isFinite() &&
+            commandTracking && !pinchInProgress && supplemental == null && gestureScore.isFinite() &&
                 gestureScore >= (gestureTuning?.confidencePercent ?: 65) / 100f,
             gestureTuning?.holdMs ?: 100L)
-        val confirmedAction = gestureTransaction.process(
+        val confirmedStaticAction = gestureTransaction.process(
             GestureTransactionStateMachine.Input(
                 action = decision.action,
                 confidence = gestureScore,
@@ -996,12 +1036,23 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 actionEpoch = pointerEpoch,
                 evidenceValid = commandTracking,
                 confirmationReady = confirmedPose,
-                occurrenceSuppressed = pinchInProgress
+                occurrenceSuppressed = pinchInProgress || supplemental != null
             )
         )
+        val alternateTarget = supplementalAnchor
+        val confirmedSupplemental = supplementalAction?.takeIf { action ->
+            supplemental?.completed == true && !pinchInProgress && !pointerTouchSubmitted && !pinchDragRequested &&
+                !interpreter.hasPendingTap && serviceAtFrame?.nativeTouchInFlight != true &&
+                (!action.usesPointerTouch || (alternateTarget != null &&
+                    serviceAtFrame?.isVisibleTapTargetReady(pointerEpoch, alternateTarget.x, alternateTarget.y) == true))
+        }
+        val confirmedAction = confirmedStaticAction ?: confirmedSupplemental
+        val confirmedGesture = if (confirmedSupplemental != null) supplemental?.gesture else registeredGesture
+        val actionTuning = if (confirmedSupplemental != null) confirmedGesture?.let(mappings::tuning) else gestureTuning
+        if (supplemental?.completed == true) supplementalAnchor = null
         if (confirmedAction != null &&
             inputEpoch == AirRuntime.state.value.inputEpoch && pointerEpoch == AirRuntime.actionEpoch &&
-            GestureActionPolicy.isClassifierActionEnabled(AirRuntime.gesturesEnabled, confirmedAction, pointerActive, registeredGesture)
+            GestureActionPolicy.isClassifierActionEnabled(AirRuntime.gesturesEnabled, confirmedAction, pointerActive, confirmedGesture)
         ) {
             if (confirmedAction == AirAction.ARM_MOTION && commandOwnerId != null) {
                 if (pointerTouchSubmitted || pinchDragRequested || interpreter.hasPendingTap ||
@@ -1016,7 +1067,10 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 }
                 resetPointerTouch(cancelPlatformInput = false)
                 interpreter.resetActions()
-            } else AirAccessibilityService.instance?.dispatch(confirmedAction, gestureTuning ?: GestureTuning(),
+            } else if (confirmedSupplemental != null) {
+                serviceAtFrame?.dispatchSupplementalGesture(confirmedAction, actionTuning ?: GestureTuning(),
+                    pointerEpoch, commandDeadlineMs, scanConfirmation)
+            } else AirAccessibilityService.instance?.dispatch(confirmedAction, actionTuning ?: GestureTuning(),
                 pointerEpoch, commandDeadlineMs, scanConfirmation = scanConfirmation)
         }
         if (motionDirection != null && inputEpoch == AirRuntime.state.value.inputEpoch &&
@@ -1071,6 +1125,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     private fun handlePointerGap(now: Long, pointerActive: Boolean, coastAllowed: Boolean,
         reason: String, feedback: PointerFeedback, palmFallback: Point3D? = null,
         trackedFingertip: FingertipPatchTracker.Point? = null, sampledAtMs: Long? = null, sampleAgeMs: Long = 0L) {
+        supplementalGestures.reset()
+        supplementalAnchor = null
         AirRuntime.setCalibrationGesture(null)
         AirAccessibilityService.instance?.revokeScanHand()
         val pixels = currentPixels
@@ -1155,6 +1211,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     }
 
     private fun resetTrackingState(preserveSelection: Boolean = false, preserveOwnership: Boolean = false) {
+        supplementalGestures.reset()
+        supplementalAnchor = null
         gazeAimAssist.reset()
         AirRuntime.setCalibrationGesture(null)
         fingertipPatch.reset()

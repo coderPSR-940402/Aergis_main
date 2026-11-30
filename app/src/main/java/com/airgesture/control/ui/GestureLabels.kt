@@ -26,6 +26,9 @@ internal fun gestureLabelRes(gesture: RegisteredGesture): Int = when (gesture) {
             RegisteredGesture.DOUBLE_GUN_RIGHT -> R.string.mapping_double_gun_right
             RegisteredGesture.DOUBLE_GUN_UP -> R.string.mapping_double_gun_up
             RegisteredGesture.DOUBLE_GUN_DOWN -> R.string.mapping_double_gun_down
+            RegisteredGesture.THUMB_INDEX_CONTACT -> R.string.mapping_thumb_index_contact
+            RegisteredGesture.PALM_TILT_LEFT -> R.string.mapping_palm_tilt_left
+            RegisteredGesture.PALM_TILT_RIGHT -> R.string.mapping_palm_tilt_right
         }
 
 internal fun gestureHelpRes(gesture: RegisteredGesture): Int = when (gesture) {
@@ -37,5 +40,8 @@ internal fun gestureHelpRes(gesture: RegisteredGesture): Int = when (gesture) {
     RegisteredGesture.FOUR_FINGERS -> R.string.pose_four_help
     RegisteredGesture.SHAKA -> R.string.pose_shaka_help
     RegisteredGesture.PINKY_ONLY -> R.string.pose_pinky_help
+    RegisteredGesture.THUMB_INDEX_CONTACT -> R.string.pose_thumb_index_contact_help
+    RegisteredGesture.PALM_TILT_LEFT -> R.string.pose_palm_tilt_left_help
+    RegisteredGesture.PALM_TILT_RIGHT -> R.string.pose_palm_tilt_right_help
     else -> R.string.pose_builtin_help
 }

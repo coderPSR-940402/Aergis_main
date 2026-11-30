@@ -101,7 +101,7 @@ class ActionMappingStore(context: Context) {
         prefs.edit().putString(KEY_HAND_PREF, preference.name).apply()
 
     private fun normalizeTarget(gesture: RegisteredGesture, target: AirAction): AirAction =
-        if (target.isUserMappable) target else gesture.defaultAction
+        if (target.isUserMappable && GestureActionPolicy.supportsBinding(gesture, target)) target else gesture.defaultAction
 
     companion object {
         // These commands require neither a coordinate contact nor a selection confirmation.

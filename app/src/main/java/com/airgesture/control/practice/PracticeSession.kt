@@ -1,9 +1,9 @@
 package com.airgesture.control.practice
 
 import com.airgesture.control.VisionResultFreshnessPolicy
+import com.airgesture.control.SupplementalGestureGeometry
 import com.airgesture.control.filtering.Point3D
 import kotlin.math.abs
-import kotlin.math.hypot
 
 internal enum class PracticeTrial { THUMB_INDEX, PALM_TILTS, PERSONAL_MOVEMENT, ISOLATED_TIP }
 
@@ -29,11 +29,7 @@ internal data class PracticeFrame(
 ) {
     fun visible(index: Int): Point3D? = hand.getOrNull(index)?.takeIf(Point3D::isVisible)
 
-    fun palmWidth(): Float? {
-        val index = visible(5) ?: return null
-        val pinky = visible(17) ?: return null
-        return index.distance2DTo(pinky, aspectRatio).takeIf { it.isFinite() && it >= .025f }
-    }
+    fun palmWidth(): Float? = SupplementalGestureGeometry.palmWidth(hand, aspectRatio)
 }
 
 internal fun Point3D.isVisible() = x in 0f..1f && y in 0f..1f && z.isFinite()
@@ -134,18 +130,13 @@ internal class PracticeSession(private val trial: PracticeTrial) {
     }
 
     private fun thumbIndex(frame: PracticeFrame) {
-        val palm = frame.palmWidth()
-        val thumb = frame.visible(4)
-        val index = frame.visible(8)
-        val middle = frame.visible(12)
-        if (frame.ownerId == null || palm == null || thumb == null || index == null || middle == null) {
+        val contact = SupplementalGestureGeometry.contact(frame.hand, frame.aspectRatio, frame.depthScale)
+        if (frame.ownerId == null || contact == null) {
             interrupt(PracticeFeedback.SHOW_HAND, frame)
             return
         }
-        fun gap(other: Point3D) = hypot(thumb.distance2DTo(other, frame.aspectRatio),
-            (thumb.z - other.z) * frame.depthScale) / palm
-        val indexGap = gap(index)
-        val middleGap = gap(middle)
+        val indexGap = contact.index
+        val middleGap = contact.middle
         val timestamp = frame.timestampMs
         val heldFor = candidateSince?.let { timestamp - it }
         when {
@@ -174,20 +165,15 @@ internal class PracticeSession(private val trial: PracticeTrial) {
     }
 
     private fun palmTilt(frame: PracticeFrame) {
-        val wrist = frame.visible(0)
-        val middleBase = frame.visible(9)
-        if (frame.ownerId == null || frame.palmWidth() == null || wrist == null || middleBase == null) {
+        if (frame.ownerId == null || frame.palmWidth() == null || frame.visible(0) == null || frame.visible(9) == null) {
             interrupt(PracticeFeedback.SHOW_HAND, frame)
             return
         }
-        val dx = (wrist.x - middleBase.x) * frame.aspectRatio // Mirrored camera preview.
-        val dy = wrist.y - middleBase.y
-        val length = hypot(dx, dy)
-        if (length < .035f || dy < .02f) {
+        val tilt = SupplementalGestureGeometry.tilt(frame.hand, frame.aspectRatio)
+        if (tilt == null) {
             interrupt(PracticeFeedback.AMBIGUOUS, frame)
             return
         }
-        val tilt = dx / length
         val direction = when {
             tilt < -.40f -> PracticeFeedback.LEFT
             tilt > .40f -> PracticeFeedback.RIGHT

@@ -65,9 +65,10 @@ internal fun ControlScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("control-dashboard"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item(key = "control-heading") { ProductHeading(R.string.product_control) }
         item(key = "command-cockpit") {
             ControlCommandCenter(home.running, session.actions, status, detail, primaryLabel,
                 enabled = primaryLabel != R.string.product_waiting_to_arm,
@@ -85,6 +86,12 @@ internal fun ControlScreen(
         item(key = "readiness") {
             ControlReadinessStrip(home)
         }
+        item(key = "input-heading") {
+            AergisSection(stringResource(R.string.product_control_methods))
+        }
+        item(key = "input-tiles") { ProductInputTiles(assignedCount, onNavigate) }
+        item(key = "practice") { ProductLink(AergisDestination.PRACTICE, stringResource(R.string.product_practice_help), onNavigate) }
+        item(key = "precision") { ProductLink(AergisDestination.PRECISION, stringResource(R.string.product_precision_help), onNavigate) }
         item(key = "tracking-shortcut") {
             val handStatus = when {
                 !home.running -> R.string.product_camera_off
@@ -95,16 +102,7 @@ internal fun ControlScreen(
             }
             ProductLink(AergisDestination.LIVE, stringResource(handStatus, home.handedness), onNavigate)
         }
-        item(key = "input-heading") {
-            AergisSection(stringResource(R.string.product_control_methods),
-                stringResource(R.string.ui_gestures_screen_description))
-        }
-        item(key = "input-tiles") { ProductInputTiles(assignedCount, onNavigate) }
-        item(key = "practice-heading") { AergisSection(stringResource(R.string.product_practice_tools)) }
-        item(key = "practice") { ProductLink(AergisDestination.PRACTICE, stringResource(R.string.product_practice_help), onNavigate) }
-        item(key = "learn") { ProductLink(AergisDestination.LEARN, stringResource(R.string.product_learn_help), onNavigate) }
-        item(key = "calibrate") { ProductLink(AergisDestination.CALIBRATION, stringResource(R.string.product_calibration_optional), onNavigate) }
-        item(key = "precision") { ProductLink(AergisDestination.PRECISION, stringResource(R.string.product_precision_help), onNavigate) }
+
     }
 }
 
@@ -120,7 +118,6 @@ private fun ControlReadinessStrip(home: HomeUiState) {
         border = BorderStroke(1.dp, AergisColors.Outline)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ProductEyebrow(stringResource(R.string.ui_system_overview), AergisColors.Silver)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ReadinessSignal(stringResource(R.string.ui_camera),
                     stringResource(if (cameraGood) R.string.ui_capture_on else R.string.ui_capture_off), cameraGood)
@@ -140,7 +137,7 @@ private fun RowScope.ReadinessSignal(label: String, value: String, ready: Boolea
             color = if (ready) AergisColors.Success else AergisColors.Caution) {
             Spacer(Modifier.size(7.dp))
         }
-        Text(label, style = MaterialTheme.typography.labelSmall, color = AergisColors.Muted)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = AergisColors.Muted)
         Text(value, style = MaterialTheme.typography.bodyMedium, color = AergisColors.Text)
     }
 }

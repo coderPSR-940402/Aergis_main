@@ -366,6 +366,11 @@ class AirAccessibilityService : AccessibilityService() {
             sourceDeadlineMs = sourceDeadlineMs, protectTouchOwnership = true)
     }
 
+    internal fun dispatchSupplementalGesture(action: AirAction, tuning: GestureTuning, expectedEpoch: Long,
+        sourceDeadlineMs: Long, scanConfirmation: ScanConfirmation?) =
+        dispatch(action, tuning, ActionOrigin.GESTURE, expectedEpoch, sourceDeadlineMs,
+            protectTouchOwnership = true, scanConfirmation = scanConfirmation)
+
     private fun dispatch(action: AirAction, tuning: GestureTuning = GestureTuning(), origin: ActionOrigin,
         expectedEpoch: Long, sourceDeadlineMs: Long?, pointerTapContact: PointerTapContactEvidence? = null,
         protectTouchOwnership: Boolean = false, scanConfirmation: ScanConfirmation? = null) {

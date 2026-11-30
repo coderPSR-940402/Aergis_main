@@ -108,7 +108,7 @@ class GestureMappingPersistenceTest {
         assigned.forEach { (gesture, action) -> store.setMapping(gesture, action) }
         val reopened = ActionMappingStore(context)
         assigned.forEach { (gesture, action) ->
-            val expected = if (action in setOf(AirAction.FOCUS_NEXT, AirAction.FOCUS_PREVIOUS, AirAction.ACTIVATE_FOCUSED))
+            val expected = if (!action.isUserMappable || !GestureActionPolicy.supportsBinding(gesture, action))
                 gesture.defaultAction else action
             assertEquals(expected, reopened.mapping(gesture))
             assertEquals(expected, GestureInterpreter(reopened).interpret(GestureSignal(gesture.signalName, .9f)).action)

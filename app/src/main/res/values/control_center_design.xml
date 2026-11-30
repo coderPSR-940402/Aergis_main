@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_mapping_summary">%1$d of %2$d gestures assigned</string>
+    <string name="library_extra_gestures">Extra hand gestures</string>
+    <string name="library_extra_help">Choose a gesture to assign its action.</string>
+    <string name="library_other_gestures">Other gestures</string>
+</resources>

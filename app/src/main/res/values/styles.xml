@@ -3,7 +3,7 @@
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowBackground">#0B0D14</item>
-        <item name="android:colorAccent">#C0A8FF</item>
+        <item name="android:windowBackground">#0B1120</item>
+        <item name="android:colorAccent">#86EBDD</item>
     </style>
 </resources>

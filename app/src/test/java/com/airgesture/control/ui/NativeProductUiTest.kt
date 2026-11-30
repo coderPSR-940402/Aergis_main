@@ -2,15 +2,21 @@ package com.airgesture.control.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.airgesture.control.*
+import com.airgesture.control.R
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +30,28 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NativeProductUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun groupedSettingsLinksRemainIndependentWithLargeText() {
+        val selected = mutableListOf<AergisDestination>()
+        val context = compose.activity
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.8f)) {
+                AergisTheme {
+                    Column(Modifier.width(320.dp)) {
+                        ProductLinkGroup(listOf(
+                            AergisDestination.PRECISION to R.string.product_precision_help,
+                            AergisDestination.GUIDED_CONTROLS to R.string.guided_controls_description
+                        )) { selected += it }
+                    }
+                }
+            }
+        }
+        val precision = compose.onNodeWithText(context.getString(AergisDestination.PRECISION.label)).assertHasClickAction()
+        val guided = compose.onNodeWithText(context.getString(AergisDestination.GUIDED_CONTROLS.label)).assertHasClickAction()
+        precision.performClick()
+        guided.performClick()
+        compose.runOnIdle { assertEquals(listOf(AergisDestination.PRECISION, AergisDestination.GUIDED_CONTROLS), selected) }
+    }
 
     @Test fun guidedMappingPreviewPreservesDefaultsAndWaitsForExplicitApply() {
         var applied: Map<RegisteredGesture, AirAction>? = null

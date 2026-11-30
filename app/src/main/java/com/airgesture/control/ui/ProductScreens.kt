@@ -24,25 +24,22 @@ import com.airgesture.control.R
 
 @Composable
 internal fun ProductHeading(title: Int, eyebrow: Int? = null) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.width(28.dp).height(3.dp).background(AergisColors.Yellow))
-            eyebrow?.let { ProductEyebrow(stringResource(it), AergisColors.Silver) }
-        }
-        Text(stringResource(title), style = MaterialTheme.typography.displaySmall,
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(title), style = MaterialTheme.typography.headlineLarge,
             color = AergisColors.Text, modifier = Modifier.semantics { heading() })
-        HorizontalDivider(color = AergisColors.Outline.copy(alpha = .7f))
+        eyebrow?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = AergisColors.Muted) }
     }
 }
 
 @Composable
 internal fun ProductPage(title: Int, eyebrow: Int? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ProductHeading(title, eyebrow)
-        content()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 680.dp).fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ProductHeading(title, eyebrow)
+            content()
+        }
     }
 }
 
@@ -50,24 +47,46 @@ internal fun ProductPage(title: Int, eyebrow: Int? = null, content: @Composable 
 internal fun ProductLink(destination: AergisDestination, description: String,
     onNavigate: (AergisDestination) -> Unit) {
     Surface(
-        onClick = { onNavigate(destination) }, color = AergisColors.Deep,
+        onClick = { onNavigate(destination) }, color = AergisColors.Surface,
         shape = AergisShapes.Card, modifier = Modifier.fillMaxWidth(),
         border = BorderStroke(1.dp, AergisColors.Outline)
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(48.dp).background(AergisColors.StageShadow, AergisShapes.Control),
-                contentAlignment = Alignment.Center) {
-                AergisIcon(destination.glyph, Modifier.size(25.dp), AergisColors.Yellow)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(destination.label), style = MaterialTheme.typography.titleSmall)
-                Text(description, style = MaterialTheme.typography.bodySmall, color = AergisColors.Muted)
-            }
-            Box(Modifier.size(30.dp).background(AergisColors.Raised, AergisShapes.Chip),
-                contentAlignment = Alignment.Center) {
-                AergisIcon(AergisGlyph.ARROW, Modifier.size(17.dp), AergisColors.Silver)
+        ProductLinkRow(destination, description)
+    }
+}
+
+@Composable
+private fun ProductLinkRow(destination: AergisDestination, description: String) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(36.dp).background(AergisColors.Raised, AergisShapes.Control),
+            contentAlignment = Alignment.Center) {
+            AergisIcon(destination.glyph, Modifier.size(20.dp), AergisColors.Yellow)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(stringResource(destination.label), style = MaterialTheme.typography.titleSmall)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = AergisColors.Muted)
+        }
+        AergisIcon(AergisGlyph.ARROW, Modifier.size(18.dp), AergisColors.Muted)
+    }
+}
+
+@Composable
+internal fun ProductSectionTitle(title: Int) {
+    Text(stringResource(title), style = MaterialTheme.typography.titleMedium, color = AergisColors.Text,
+        modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+}
+
+/** A set of related settings links share one surface and remain individually focusable. */
+@Composable
+internal fun ProductLinkGroup(links: List<Pair<AergisDestination, Int>>, onNavigate: (AergisDestination) -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = AergisShapes.Card, color = AergisColors.Surface,
+        border = BorderStroke(1.dp, AergisColors.Outline)) {
+        Column {
+            links.forEach { (destination, description) ->
+                Surface(onClick = { onNavigate(destination) }, color = AergisColors.Surface) {
+                    ProductLinkRow(destination, stringResource(description))
+                }
             }
         }
     }
@@ -80,26 +99,23 @@ internal fun WelcomeScreen(cameraAllowed: Boolean, accessibilityEnabled: Boolean
     var step by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(enabled = step > 0) { step-- }
     ProductPage(R.string.product_welcome) {
-        ProductEyebrow(stringResource(R.string.product_setup_progress, step + 1, 3))
-        LinearProgressIndicator(progress = { (step + 1) / 3f }, modifier = Modifier.fillMaxWidth(), color = AergisColors.Purple)
+        if (step > 0) {
+            LinearProgressIndicator(progress = { step / 2f }, modifier = Modifier.fillMaxWidth(), color = AergisColors.Yellow)
+        }
         when (step) {
             0 -> {
-                Surface(shape = AergisShapes.Stage, color = AergisColors.Stage) {
-                    Box(Modifier.fillMaxWidth().height(146.dp), contentAlignment = Alignment.Center) {
-                        CommandField(Modifier.matchParentSize())
-                        HandDiagram(RegisteredGesture.OPEN_PALM, Modifier.size(124.dp), AergisColors.OnStage, AergisColors.Yellow)
-                    }
+                AergisPanel {
+                    AergisSection(stringResource(R.string.secondary_welcome_title), stringResource(R.string.product_welcome_help))
+                    Text(stringResource(R.string.product_local_setup_note), color = AergisColors.Muted,
+                        style = MaterialTheme.typography.bodySmall)
                 }
-                Text(stringResource(R.string.product_welcome_title), style = MaterialTheme.typography.headlineLarge)
-                Text(stringResource(R.string.product_welcome_help), color = AergisColors.Muted)
-                Text(stringResource(R.string.product_local_setup_note), color = AergisColors.Purple)
                 AergisButton({ step = 1 }, Modifier.fillMaxWidth(), primary = true) { Text(stringResource(R.string.product_setup_start)) }
                 TextButton({ onNavigate(AergisDestination.CONTROL) }, Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.product_explore))
                 }
             }
             1 -> {
-                AergisSection(stringResource(R.string.product_setup_permissions), stringResource(R.string.product_setup_permissions_help))
+                AergisSection(stringResource(R.string.product_permissions), stringResource(R.string.secondary_permission_intro))
                 PermissionsPanel(cameraAllowed, accessibilityEnabled, onCamera, onAccessibility, onAppDetails)
                 AergisButton({ step = 2 }, Modifier.fillMaxWidth(), enabled = cameraAllowed && accessibilityEnabled, primary = true) {
                     Text(stringResource(R.string.product_continue))
@@ -107,7 +123,7 @@ internal fun WelcomeScreen(cameraAllowed: Boolean, accessibilityEnabled: Boolean
                 TextButton({ step-- }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.product_back)) }
             }
             else -> {
-                AergisSection(stringResource(R.string.product_setup_hand), stringResource(R.string.product_setup_hand_help))
+                Text(stringResource(R.string.product_setup_hand_help), color = AergisColors.Muted)
                 AergisPanel { handSelector() }
                 AergisButton({ onNavigate(AergisDestination.CONTROL) }, Modifier.fillMaxWidth(), primary = true) { Text(stringResource(R.string.product_go_control)) }
                 ProductLink(AergisDestination.LEARN, stringResource(R.string.product_learn_help), onNavigate)
@@ -120,10 +136,7 @@ internal fun WelcomeScreen(cameraAllowed: Boolean, accessibilityEnabled: Boolean
 @Composable
 internal fun PermissionsPanel(cameraAllowed: Boolean, accessibilityEnabled: Boolean,
     onCamera: () -> Unit, onAccessibility: () -> Unit, onAppDetails: () -> Unit) {
-    AergisPanel {
-        AergisSection(stringResource(R.string.ui_camera), stringResource(R.string.product_camera_permission_help))
-        AergisStatusChip(stringResource(if (cameraAllowed) R.string.status_enabled else R.string.status_not_enabled),
-            if (cameraAllowed) AergisColors.Success else AergisColors.Caution)
+    PermissionCard(AergisGlyph.CAMERA, R.string.ui_camera, R.string.product_camera_permission_help, cameraAllowed) {
         if (!cameraAllowed) {
             AergisButton(onCamera, Modifier.fillMaxWidth(), primary = true) { Text(stringResource(R.string.product_allow_camera)) }
             if (accessibilityEnabled) {
@@ -131,10 +144,8 @@ internal fun PermissionsPanel(cameraAllowed: Boolean, accessibilityEnabled: Bool
             }
         }
     }
-    AergisPanel {
-        AergisSection(stringResource(R.string.product_accessibility_title), stringResource(R.string.product_access_permission_help))
-        AergisStatusChip(stringResource(if (accessibilityEnabled) R.string.status_enabled else R.string.status_not_enabled),
-            if (accessibilityEnabled) AergisColors.Success else AergisColors.Caution)
+    PermissionCard(AergisGlyph.SETTINGS, R.string.product_accessibility_title, R.string.product_access_permission_help,
+        accessibilityEnabled) {
         AergisButton(onAccessibility, Modifier.fillMaxWidth(), primary = cameraAllowed && !accessibilityEnabled) {
             Text(stringResource(R.string.accessibility_settings))
         }
@@ -143,6 +154,22 @@ internal fun PermissionsPanel(cameraAllowed: Boolean, accessibilityEnabled: Bool
                 style = MaterialTheme.typography.bodySmall)
             TextButton(onAppDetails, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.app_settings)) }
         }
+    }
+}
+
+@Composable
+private fun PermissionCard(glyph: AergisGlyph, title: Int, explanation: Int, allowed: Boolean,
+    controls: @Composable ColumnScope.() -> Unit) {
+    AergisPanel {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AergisIcon(glyph, Modifier.size(24.dp), AergisColors.Yellow)
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).semantics { heading() })
+        }
+        AergisStatusChip(stringResource(if (allowed) R.string.status_enabled else R.string.status_not_enabled),
+            if (allowed) AergisColors.Success else AergisColors.Caution)
+        Text(stringResource(explanation), color = AergisColors.Muted, style = MaterialTheme.typography.bodyMedium)
+        controls()
     }
 }
 
@@ -158,21 +185,21 @@ internal fun PrivacyPanel() {
 internal fun MotionScreen(entryGestures: List<RegisteredGesture>, onChoose: () -> Unit,
     onNavigate: (AergisDestination) -> Unit, directionBindings: @Composable () -> Unit = {}) {
     ProductPage(R.string.product_motion) {
-        AergisSection(stringResource(R.string.product_motion_title))
-        DirectionInstrument(Modifier.fillMaxWidth().height(230.dp))
-        Text(stringResource(R.string.product_motion_direction_help), modifier = Modifier.align(Alignment.CenterHorizontally), color = AergisColors.Purple)
-        AergisPanel {
-            MotionInstructions()
-            Text(stringResource(R.string.product_motion_no_sensors), color = AergisColors.Muted)
-        }
+        Text(stringResource(R.string.product_motion_path_help), color = AergisColors.Muted)
         AergisPanel {
             Text(stringResource(R.string.product_motion_entry), style = MaterialTheme.typography.titleSmall)
             if (entryGestures.isEmpty()) Text(stringResource(R.string.product_motion_unassigned), color = AergisColors.Muted)
-            else entryGestures.forEach { Text(stringResource(gestureLabelRes(it))) }
-            AergisButton(onChoose, Modifier.fillMaxWidth(), primary = true) { Text(stringResource(R.string.product_motion_assign)) }
+            else Text(entryGestures.map { stringResource(gestureLabelRes(it)) }.joinToString(", "))
+            AergisButton(onChoose, Modifier.fillMaxWidth(), primary = entryGestures.isEmpty()) {
+                Text(stringResource(R.string.product_motion_assign))
+            }
         }
         directionBindings()
         ProductLink(AergisDestination.MOTION_PRACTICE, stringResource(R.string.product_motion_try), onNavigate)
+        AergisPanel {
+            ProductSectionTitle(R.string.motion_how_to)
+            MotionInstructions()
+        }
     }
 }
 
@@ -193,9 +220,12 @@ internal fun MotionWalkthrough(onNavigate: (AergisDestination) -> Unit) {
     val descriptions = listOf(R.string.product_motion_step1_help, R.string.product_motion_step2_help, R.string.product_motion_step3_help)
     ProductPage(R.string.product_motion_practice) {
         RehearsalStatus()
-        DirectionInstrument(Modifier.fillMaxWidth().height(230.dp))
-        AergisSection(stringResource(titles[step]), stringResource(descriptions[step]))
-        Text(stringResource(R.string.product_motion_walkthrough_note), color = AergisColors.Muted)
+        AergisPanel {
+            AergisSection(stringResource(titles[step]), stringResource(descriptions[step]))
+            if (step == 2) DirectionInstrument(Modifier.fillMaxWidth().height(130.dp))
+            Text(stringResource(R.string.product_motion_walkthrough_note), color = AergisColors.Muted,
+                style = MaterialTheme.typography.bodySmall)
+        }
         AergisButton({ if (step < 2) step++ else onNavigate(AergisDestination.CONTROL) }, Modifier.fillMaxWidth(), primary = true) {
             Text(stringResource(if (step < 2) R.string.product_motion_next else R.string.product_motion_finish))
         }
@@ -219,16 +249,17 @@ internal fun LearnGesturesScreen(mapping: (RegisteredGesture) -> AirAction,
     ProductPage(R.string.product_learn) {
         RehearsalStatus()
         readiness()
-        HandDiagram(gesture, Modifier.fillMaxWidth().height(140.dp))
-        Text(stringResource(R.string.product_pose_index, gesture.ordinal + 1, RegisteredGesture.entries.size), color = AergisColors.Muted)
-        AergisSection(stringResource(gestureLabelRes(gesture)), stringResource(gestureHelpRes(gesture)))
-        AergisStatusChip(actionLabel(mapping(gesture)), AergisColors.Purple)
         AergisPanel {
+            AergisSection(stringResource(gestureLabelRes(gesture)), stringResource(gestureHelpRes(gesture)))
+            HandDiagram(gesture, Modifier.fillMaxWidth().height(112.dp))
+            Text(stringResource(R.string.secondary_assigned_action, actionLabel(mapping(gesture))),
+                style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.product_live_signal,
                 signal?.let { stringResource(gestureLabelRes(it)) } ?: stringResource(R.string.product_live_signal_empty)),
                 color = if (signal == gesture) AergisColors.Success else AergisColors.Muted)
             Text(stringResource(R.string.product_guide_help), color = AergisColors.Muted, style = MaterialTheme.typography.bodySmall)
         }
+        AergisButton({ onEdit(gesture) }, Modifier.fillMaxWidth(), primary = true) { Text(stringResource(R.string.product_assign_pose)) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AergisButton({
                 gestureName = RegisteredGesture.entries[(gesture.ordinal + RegisteredGesture.entries.size - 1) % RegisteredGesture.entries.size].name
@@ -237,7 +268,6 @@ internal fun LearnGesturesScreen(mapping: (RegisteredGesture) -> AirAction,
                 gestureName = RegisteredGesture.entries[(gesture.ordinal + 1) % RegisteredGesture.entries.size].name
             }, Modifier.weight(1f)) { Text(stringResource(R.string.product_next)) }
         }
-        AergisButton({ onEdit(gesture) }, Modifier.fillMaxWidth(), primary = true) { Text(stringResource(R.string.product_assign_pose)) }
         ProductLink(AergisDestination.LIVE, stringResource(R.string.product_live_help), onNavigate)
     }
 }

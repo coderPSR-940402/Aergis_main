@@ -2,6 +2,7 @@ package com.airgesture.control.ui
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -14,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.airgesture.control.*
 import com.airgesture.control.R
@@ -32,8 +35,15 @@ internal fun ActionMappingPicker(
     var scroll by rememberSaveable(source.name) { mutableFloatStateOf(tuning.scrollPercent.toFloat()) }
     var longPress by rememberSaveable(source.name) { mutableFloatStateOf(tuning.longPressMs.toFloat()) }
     var tuningExpanded by rememberSaveable(source.name) { mutableStateOf(false) }
+    var selectedGroup by rememberSaveable(source.name) { mutableIntStateOf(0) }
     val draft = AirAction.valueOf(draftName)
-    val rows = AirAction.entries.filter { it.isUserMappable }.map { it to actionLabel(it) }
+    val catalog = remember(source) {
+        AirAction.entries.filter { it.isUserMappable && GestureActionPolicy.supportsBinding(source, it) }
+            .groupBy(::actionGroupRes)
+    }
+    val rows = catalog.entries
+        .filter { (group, _) -> selectedGroup == 0 || group == selectedGroup }
+        .flatMap { (_, actions) -> actions.map { it to actionLabel(it) } }
         .filter { (_, label) -> label.contains(query.trim(), ignoreCase = true) }
     ModalBottomSheet(onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -44,15 +54,24 @@ internal fun ActionMappingPicker(
                 Row(Modifier.fillMaxWidth().background(AergisColors.Raised, AergisShapes.Stage).padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    HandDiagram(source, Modifier.size(76.dp))
+                    HandDiagram(source, Modifier.size(56.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ProductEyebrow(stringResource(R.string.product_mapping_label))
-                        Text(gestureName, style = MaterialTheme.typography.headlineMedium)
+                        Text(gestureName, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(gestureHelpRes(source)), color = AergisColors.Muted,
+                            style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                Text(stringResource(R.string.product_map_intro), color = AergisColors.Muted)
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                OutlinedTextField(query, { query = it; if (it.isNotBlank()) selectedGroup = 0 }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.product_search_actions)) }, singleLine = true)
+                if (query.isBlank()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selectedGroup == 0, { selectedGroup = 0 },
+                        { Text(stringResource(R.string.product_filter_all)) }, Modifier.heightIn(min = 48.dp))
+                    catalog.keys.forEach { group ->
+                        FilterChip(selectedGroup == group, { selectedGroup = group },
+                            { Text(stringResource(group)) }, Modifier.heightIn(min = 48.dp))
+                    }
+                }
                 val hasTuning = draft != AirAction.NONE && (!source.isLandmarkPose ||
                     draft in setOf(AirAction.VOLUME_UP, AirAction.VOLUME_DOWN, AirAction.SCROLL_UP, AirAction.SCROLL_DOWN, AirAction.LONG_PRESS))
                 if (hasTuning) {
@@ -83,8 +102,9 @@ internal fun ActionMappingPicker(
                 }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_mapping_restore_default)) }
                 Column(Modifier.fillMaxWidth().selectableGroup()) {
                     rows.groupBy { actionGroupRes(it.first) }.forEach { (group, actions) ->
-                        Text(stringResource(group), color = AergisColors.Purple, style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(vertical = 12.dp))
+                        if (selectedGroup == 0) Text(stringResource(group), color = AergisColors.Purple,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(vertical = 8.dp).semantics { heading() })
                         actions.forEach { (action, label) ->
                             val supported = Build.VERSION.SDK_INT >= action.minimumSdk
                             val restricted = action != AirAction.NONE && !GestureActionPolicy.isClassifierActionEnabled(true, action, pointerEnabled, source)
@@ -109,12 +129,17 @@ internal fun ActionMappingPicker(
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text(stringResource(R.string.product_selected_action, actionLabel(draft)), color = AergisColors.Muted,
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 8.dp))
-                AergisButton(onClick = { onSave(draft, tuning.copy(confidencePercent = confidence.toInt(), volumeSteps = volume.toInt(),
-                    scrollPercent = scroll.toInt(), longPressMs = longPress.toLong()).bounded()) },
-                    enabled = Build.VERSION.SDK_INT >= draft.minimumSdk, primary = true, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.ui_mapping_save))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.ui_mapping_cancel))
+                    }
+                    AergisButton(onClick = { onSave(draft, tuning.copy(confidencePercent = confidence.toInt(), volumeSteps = volume.toInt(),
+                        scrollPercent = scroll.toInt(), longPressMs = longPress.toLong()).bounded()) },
+                        enabled = Build.VERSION.SDK_INT >= draft.minimumSdk, primary = true, modifier = Modifier.weight(1.5f)) {
+                        Text(stringResource(R.string.ui_mapping_save))
+                    }
                 }
-                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_mapping_cancel)) }
             }
         }
     }

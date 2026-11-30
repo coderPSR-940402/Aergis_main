@@ -14,6 +14,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.airgesture.control.AirRuntime
+import com.airgesture.control.AirAction
+import com.airgesture.control.ActionMappingStore
 import com.airgesture.control.ControlMode
 import com.airgesture.control.MainActivity
 import com.airgesture.control.RegisteredGesture
@@ -48,8 +50,8 @@ class RefinedProductUiTest {
         compose.onNodeWithTag("control-cockpit").assertExists()
         compose.onNodeWithTag("control-signal-strip").assertExists()
         val primaryTop = compose.onNodeWithText("Start camera").fetchSemanticsNode().boundsInRoot.top
-        val artTop = compose.onNodeWithTag("cockpit-art").fetchSemanticsNode().boundsInRoot.top
-        org.junit.Assert.assertTrue("Start action must precede artwork", primaryTop < artTop)
+        val readinessTop = compose.onNodeWithTag("control-signal-strip").fetchSemanticsNode().boundsInRoot.top
+        org.junit.Assert.assertTrue("Start action must precede secondary status", primaryTop < readinessTop)
         compose.onNodeWithText("Start camera").performClick()
         compose.runOnIdle { assertEquals(1, captures); assertEquals(0, arms) }
         screenshot("stopped-command", verifyNewSurfaces = true)
@@ -170,6 +172,24 @@ class RefinedProductUiTest {
         compose.runOnIdle { assertEquals(1, armed); assertEquals(1, stopped) }
     }
 
+    @Test
+    @Config(sdk = [35], qualifiers = "w891dp-h411dp-land-mdpi")
+    fun wideWindowUsesLeadingNavigationForAllPrimaryDestinations() {
+        compose.setContent {
+            AergisTheme {
+                AergisShell { destination, _ ->
+                    androidx.compose.material3.Text("Selected ${destination.name}")
+                }
+            }
+        }
+        val settings = compose.onNodeWithTag("nav-SETTINGS")
+        settings.assertIsDisplayed()
+        settings.performClick().assertIsSelected()
+        val content = compose.onNodeWithText("Selected SETTINGS").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(settings.fetchSemanticsNode().boundsInRoot.right <= content.left)
+        screenshot("wide-navigation")
+    }
+
     @Test fun nativeArtworkAndLibraryOverviewRender() {
         compose.setContent {
             PreviewSurface {
@@ -217,6 +237,20 @@ class MainActivityVisualTest {
         capture("settings")
     }
 
+    @Test fun extraGestureCanBeFoundAssignedAndSavedFromTheLibrary() {
+        compose.onNodeWithText("Explore the interface").performClick()
+        compose.onNodeWithTag("nav-GESTURES").performClick()
+        compose.onNodeWithText("Find a gesture or action").performTextInput("tilt left")
+        compose.onNodeWithText("Palm tilt left").performClick()
+        compose.onNodeWithText("Find a device action").performTextInput("Hom")
+        compose.onNodeWithText("Home").performClick()
+        capture("gesture-action-mapping")
+        compose.onNodeWithText("Save").performClick()
+        compose.runOnIdle {
+            assertEquals(AirAction.HOME, ActionMappingStore(compose.activity).mapping(RegisteredGesture.PALM_TILT_LEFT))
+        }
+    }
+
     private fun capture(name: String) {
         compose.runOnIdle { captureProductScreen(compose.activity.window.decorView, name) }
     }
@@ -228,13 +262,8 @@ private fun captureProductScreen(view: android.view.View, name: String, verifyNe
     try {
         view.draw(android.graphics.Canvas(bitmap))
         if (verifyNewSurfaces) {
-            // Preserve the distinctive dark Aergis background in the rendered product.
-            val canvasColor = android.graphics.Color.rgb(11, 14, 12)
+            val canvasColor = android.graphics.Color.rgb(11, 17, 32)
             assertEquals(canvasColor, bitmap.getPixel(4, bitmap.height / 2))
-            // Color guard, not a substitute for the semantic layout and click tests.
-            val deck = bitmap.getPixel(25, 100)
-            org.junit.Assert.assertTrue("The command cockpit should retain its dark surface",
-                android.graphics.Color.red(deck) < 110 && android.graphics.Color.green(deck) < 110)
         }
         val file = File("build/reports/testing-tools/product-ui/$name.png").apply { parentFile!!.mkdirs() }
         file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }

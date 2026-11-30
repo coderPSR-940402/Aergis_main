@@ -64,6 +64,110 @@ class CalibrationEngineIntegrationTest {
     @Test fun actualArmedMotionDispatchesOneConfiguredActionWithPointerOff() =
         assertConfiguredRightMotion(pointerEnabled = false)
 
+    @Test fun alternateContactRemainsUnassignedUntilMappedAndDispatchesOnceOnRelease() {
+        withMappedBackService { shadow ->
+            val context = RuntimeEnvironment.getApplication()
+            val mappings = ActionMappingStore(context)
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            AirRuntime.pointerEnabled = false
+            val open = hand().toMutableList().apply { this[12] = NormalizedLandmark.create(.64f, .65f, 0f) }
+            val closed = open.toMutableList().apply { this[4] = NormalizedLandmark.create(.51f, .65f, 0f) }
+            fun perform(start: Long) {
+                repeat(4) { publish(open, start + it * 70L); looper.idle() }
+                repeat(4) { publish(closed, start + 280L + it * 70L); looper.idle() }
+                assertTrue(shadow.globalActionsPerformed.isEmpty())
+                repeat(4) { publish(open, start + 560L + it * 70L); looper.idle() }
+            }
+            perform(1000L)
+            assertTrue(shadow.globalActionsPerformed.isEmpty())
+            try {
+                mappings.setMapping(RegisteredGesture.THUMB_INDEX_CONTACT, AirAction.HOME)
+                perform(1900L)
+                assertEquals(listOf(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME),
+                    shadow.globalActionsPerformed)
+                assertTrue(shadow.gesturesDispatched.isEmpty())
+            } finally {
+                mappings.setMapping(RegisteredGesture.THUMB_INDEX_CONTACT, AirAction.NONE)
+            }
+        }
+    }
+
+    @Test fun alternateCoordinateContactKeepsTheDisplayedTargetUntilRelease() {
+        withMappedBackService { shadow ->
+            val context = RuntimeEnvironment.getApplication()
+            val mappings = ActionMappingStore(context)
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            val open = hand().toMutableList().apply { this[12] = NormalizedLandmark.create(.65f, .65f, 0f) }
+            val closed = open.toMutableList().apply {
+                this[4] = NormalizedLandmark.create(.545f, .65f, 0f)
+                this[8] = NormalizedLandmark.create(.54f, .65f, 0f)
+            }
+            try {
+                mappings.setMapping(RegisteredGesture.THUMB_INDEX_CONTACT, AirAction.TAP)
+                repeat(5) { publish(open, 1000L + it * 70L); looper.idle() }
+                val before = AirRuntime.pointerSnapshot()
+                repeat(4) {
+                    publish(closed, 1350L + it * 70L); looper.idle()
+                    assertEquals(before.x, AirRuntime.pointerX, .001f)
+                }
+                assertTrue(shadow.gesturesDispatched.isEmpty())
+                publish(open, 1630L); looper.idle()
+                assertEquals(1, shadow.gesturesDispatched.size)
+            } finally {
+                mappings.setMapping(RegisteredGesture.THUMB_INDEX_CONTACT, AirAction.NONE)
+            }
+        }
+    }
+
+    @Test fun alternateContactCannotBorrowAVisibleHotspotAfterOnset() {
+        withMappedBackService { shadow ->
+            val mappings = ActionMappingStore(RuntimeEnvironment.getApplication())
+            val service = checkNotNull(AirAccessibilityService.instance)
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            val open = hand().toMutableList().apply { this[12] = NormalizedLandmark.create(.65f, .65f, 0f) }
+            val closed = open.toMutableList().apply { this[4] = NormalizedLandmark.create(.51f, .65f, 0f) }
+            try {
+                mappings.setMapping(RegisteredGesture.THUMB_INDEX_CONTACT, AirAction.TAP)
+                repeat(5) { publish(open, 1000L + it * 70L); looper.idle() }
+                AirRuntime.setPointerState(.93f, .93f, tracking = true)
+                assertFalse(service.isVisibleTapTargetReady(AirRuntime.actionEpoch, .93f, .93f))
+                publish(closed, 1350L); looper.idle()
+                val moved = AirRuntime.pointerSnapshot()
+                assertTrue(service.isVisibleTapTargetReady(AirRuntime.actionEpoch, moved.x, moved.y))
+                repeat(3) { publish(closed, 1420L + it * 70L); looper.idle() }
+                publish(open, 1630L); looper.idle()
+                assertTrue("A newly visible point cannot authorize a contact that began without a target",
+                    shadow.gesturesDispatched.isEmpty())
+            } finally {
+                mappings.setMapping(RegisteredGesture.THUMB_INDEX_CONTACT, AirAction.NONE)
+            }
+        }
+    }
+
+    @Test fun mirroredTiltReturnsToCenterAndRunsOnlyTheChosenDirection() {
+        withMappedBackService { shadow ->
+            val context = RuntimeEnvironment.getApplication()
+            val mappings = ActionMappingStore(context)
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            val neutral = hand().toMutableList().apply { this[0] = NormalizedLandmark.create(.5f, .68f, 0f) }
+            val right = neutral.toMutableList().apply { this[9] = NormalizedLandmark.create(.38f, .5f, 0f) }
+            try {
+                mappings.setMapping(RegisteredGesture.PALM_TILT_LEFT, AirAction.HOME)
+                mappings.setMapping(RegisteredGesture.PALM_TILT_RIGHT, AirAction.BACK)
+                repeat(5) { publish(neutral, 1000L + it * 70L); looper.idle() }
+                repeat(4) { publish(right, 1350L + it * 70L); looper.idle() }
+                assertTrue(shadow.globalActionsPerformed.isEmpty())
+                publish(neutral, 1630L); looper.idle()
+                assertEquals(listOf(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK),
+                    shadow.globalActionsPerformed)
+                assertTrue(shadow.gesturesDispatched.isEmpty())
+            } finally {
+                mappings.setMapping(RegisteredGesture.PALM_TILT_LEFT, AirAction.NONE)
+                mappings.setMapping(RegisteredGesture.PALM_TILT_RIGHT, AirAction.NONE)
+            }
+        }
+    }
+
     private fun assertConfiguredRightMotion(pointerEnabled: Boolean) {
         withMappedBackService { shadow ->
             val context = RuntimeEnvironment.getApplication()

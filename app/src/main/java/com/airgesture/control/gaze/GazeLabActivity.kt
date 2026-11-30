@@ -180,10 +180,10 @@ class GazeLabActivity : ComponentActivity() {
         canvasView = object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
-                canvas.drawColor(Color.rgb(16, 18, 28))
+                canvas.drawColor(Color.rgb(7, 21, 34))
                 val cx = width / 2f
                 val cy = height / 2f
-                paint.color = Color.rgb(56, 61, 78)
+                paint.color = Color.rgb(43, 63, 86)
                 paint.strokeWidth = 1.2f * resources.displayMetrics.density
                 canvas.drawLine(cx, 0f, cx, height.toFloat(), paint)
                 canvas.drawLine(0f, cy, width.toFloat(), cy, paint)
@@ -221,7 +221,7 @@ class GazeLabActivity : ComponentActivity() {
                     paint.style = Paint.Style.FILL
                 }
                 estimate?.let {
-                    paint.color = Color.rgb(158, 215, 236)
+                    paint.color = Color.rgb(156, 206, 255)
                     canvas.drawCircle(it.first * width, it.second * height,
                         8f * resources.displayMetrics.density, paint)
                 }
@@ -244,13 +244,17 @@ class GazeLabActivity : ComponentActivity() {
             val areaHeight = maxHeight
             val showCanvas = comparison != null || (!complete && !showExisting && !calibrationFailed)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text(stringResource(R.string.gaze_lab_title), color = AergisColors.Yellow, style = AergisType.Brand)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.gaze_lab_title), color = AergisColors.Text,
+                            style = MaterialTheme.typography.headlineMedium)
                         Text(stringResource(R.string.gaze_lab_subtitle), color = AergisColors.Muted,
-                            style = MaterialTheme.typography.bodySmall)
+                            style = MaterialTheme.typography.bodyMedium)
                     }
-                    TextButton(onClick = ::finish) { Text(stringResource(R.string.gaze_back)) }
+                    TextButton(onClick = ::finish, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.gaze_back))
+                    }
                 }
                 AergisStatusChip(when {
                     comparison != null -> "Comparison ${comparisonIndex + 1}/${trialTargets.size}"
@@ -292,8 +296,10 @@ class GazeLabActivity : ComponentActivity() {
                     else Modifier.heightIn(max = areaHeight * .75f)
                 Column(Modifier.fillMaxWidth().then(controlsHeight)
                     .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(statusText, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyMedium, color = AergisColors.Text)
+                    AergisPanel {
+                        Text(statusText, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodyMedium, color = AergisColors.Text)
+                    }
                     if (comparison != null) {
                         Text("Cyan is hand-only aim. Look and point at each yellow target, then hold steady.",
                             color = AergisColors.Muted, style = MaterialTheme.typography.bodySmall)

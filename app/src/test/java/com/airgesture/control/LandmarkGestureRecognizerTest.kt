@@ -5,8 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LandmarkGestureRecognizerTest {
+    private val staticPoses = RegisteredGesture.entries.filter {
+        it.isLandmarkPose && !it.isDirectionalGun && !it.isSupplemental
+    }
+
     @Test fun allElevenCustomPosesSurviveScaleMirrorAndInPlaneRotation() {
-        for (gesture in RegisteredGesture.entries.filter { it.isLandmarkPose && !it.isDirectionalGun }) {
+        assertEquals(11, staticPoses.size)
+        for (gesture in staticPoses) {
             for (scale in listOf(.5f, 1f)) for (mirror in listOf(-1f, 1f)) for (turn in 0..3) {
                 val points = pose(gesture).map {
                     var x = (it.x - .5f) * scale * mirror
@@ -22,7 +27,7 @@ class LandmarkGestureRecognizerTest {
 
     @Test fun modestYawAndPitchPreserveDistinctCandidatePoses() {
         val angle = Math.toRadians(20.0)
-        for (gesture in RegisteredGesture.entries.filter { it.isLandmarkPose && !it.isDirectionalGun }) {
+        for (gesture in staticPoses) {
             for (yaw in listOf(false, true)) for (sign in listOf(-1f, 1f)) {
                 val points = pose(gesture).map {
                     val x=it.x-.5f; val y=it.y-.5f
@@ -53,7 +58,7 @@ class LandmarkGestureRecognizerTest {
     }
 
     @Test fun unusedDistalJointsDoNotVetoAnyCustomPose() {
-        for (gesture in RegisteredGesture.entries.filter { it.isLandmarkPose && !it.isDirectionalGun }) {
+        for (gesture in staticPoses) {
             val points = pose(gesture).toMutableList()
             for (joint in listOf(3, 7, 11, 15, 19)) points[joint] = Point3D(Float.NaN, Float.NaN, Float.NaN)
             assertEquals(gesture.name, gesture.signalName, LandmarkGestureRecognizer.recognize(points, 1f)?.name)

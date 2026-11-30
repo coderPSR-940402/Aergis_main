@@ -2,19 +2,14 @@ package com.airgesture.control.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -61,52 +56,50 @@ internal fun AergisShell(
     }
     val screenState = rememberSaveableStateHolder()
     BackHandler(enabled = navigation.canGoBack || !selected.root) { back() }
-    Scaffold(
-        modifier = Modifier.fillMaxSize().background(AergisColors.Background).safeDrawingPadding(),
-        containerColor = AergisColors.Background,
-        bottomBar = {
-            if (selected != AergisDestination.WELCOME) {
-                val activeRoot = if (selected.root) selected.name else navigation.routes.firstOrNull()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    NavigationDock(activeRoot, navigate)
-                }
-            }
-        }
-    ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().background(AergisColors.Background)
-                        .padding(horizontal = 18.dp, vertical = 8.dp).heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(Modifier.size(36.dp).background(AergisColors.Yellow, AergisShapes.Brand),
-                        contentAlignment = Alignment.Center) {
-                        AergisMark(Modifier.size(25.dp), AergisColors.Deep)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.ui_brand), style = AergisType.Brand, color = AergisColors.Text)
-                        Text(stringResource(R.string.product_console_label), style = MaterialTheme.typography.labelSmall,
-                            color = AergisColors.Muted)
-                    }
-                    if (selected.root && selected != AergisDestination.WELCOME) {
-                        Text(stringResource(R.string.product_build_short, BuildConfig.VERSION_CODE),
-                            modifier = Modifier.testTag("build-identity"),
-                            style = MaterialTheme.typography.labelSmall, color = AergisColors.Silver)
-                    }
-                    if (!selected.root && selected != AergisDestination.WELCOME) {
-                        TextButton(onClick = back, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(stringResource(R.string.product_back))
+    val activeRoot = if (selected.root) selected.name else navigation.routes.firstOrNull()
+    BoxWithConstraints(Modifier.fillMaxSize().background(AergisColors.Background).safeDrawingPadding()) {
+        val showNavigation = selected != AergisDestination.WELCOME
+        val useRail = showNavigation && maxWidth >= 600.dp
+        Scaffold(
+            containerColor = AergisColors.Background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = { if (showNavigation && !useRail) NavigationDock(activeRoot, navigate) }
+        ) { insets ->
+            Row(Modifier.fillMaxSize().padding(insets)) {
+                if (useRail) AergisNavigationRail(activeRoot, navigate)
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                                .heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!selected.root && selected != AergisDestination.WELCOME) {
+                                TextButton(onClick = back, modifier = Modifier.heightIn(min = 48.dp)) {
+                                    Text(stringResource(R.string.product_back))
+                                }
+                                Text(stringResource(selected.label), Modifier.weight(1f),
+                                    color = AergisColors.Text, style = MaterialTheme.typography.titleMedium)
+                            } else {
+                                Box(Modifier.size(32.dp).background(AergisColors.Stage, AergisShapes.Control),
+                                    contentAlignment = Alignment.Center) {
+                                    AergisMark(Modifier.size(21.dp), AergisColors.Yellow)
+                                }
+                                Text(stringResource(R.string.ui_brand), Modifier.weight(1f),
+                                    style = AergisType.Brand, color = AergisColors.Text)
+                                if (selected.root) Text(stringResource(R.string.product_build_short, BuildConfig.VERSION_CODE),
+                                    modifier = Modifier.testTag("build-identity"),
+                                    style = MaterialTheme.typography.labelMedium, color = AergisColors.Muted)
+                            }
+                        }
+                        if (selected != AergisDestination.CONTROL) {
+                            ActiveSessionLabel(inputEnabled, onControl = { navigate(AergisDestination.CONTROL) })
+                        }
+                        screenState.SaveableStateProvider(selected.name) {
+                            Box(Modifier.weight(1f)) { content(selected, navigate) }
                         }
                     }
-                }
-                if (selected != AergisDestination.CONTROL) {
-                    ActiveSessionLabel(inputEnabled, onControl = { navigate(AergisDestination.CONTROL) })
-                }
-                HorizontalDivider(color = AergisColors.Outline.copy(alpha = .7f))
-                // A route can keep its UI state without keeping camera or calibration effects alive.
-                screenState.SaveableStateProvider(selected.name) {
-                    Box(Modifier.weight(1f)) { content(selected, navigate) }
                 }
             }
         }
@@ -115,34 +108,53 @@ internal fun AergisShell(
 
 @Composable
 private fun NavigationDock(activeRoot: String?, navigate: (AergisDestination) -> Unit) {
-    Row(
-        Modifier.widthIn(max = 520.dp).fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .clip(AergisShapes.Card).background(AergisColors.Surface)
-            .border(1.dp, AergisColors.Outline, AergisShapes.Card)
-            .selectableGroup().padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
+    NavigationBar(
+        containerColor = AergisColors.Surface,
+        windowInsets = WindowInsets(0, 0, 0, 0)
     ) {
         for (destination in AergisDestination.entries.filter { it.root }) {
             val selected = activeRoot == destination.name
-            val ink = if (selected) AergisColors.Deep else AergisColors.Silver
-            Column(
-                Modifier.weight(1f).heightIn(min = 56.dp).clip(AergisShapes.Control)
-                    .background(if (selected) AergisColors.Yellow else AergisColors.Surface)
-                    .testTag("nav-" + destination.name)
-                    .selectable(selected, role = Role.Tab, onClick = { navigate(destination) })
-                    .padding(horizontal = 4.dp, vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                AergisIcon(destination.glyph, Modifier.size(22.dp), ink)
-                Spacer(Modifier.height(5.dp))
-                Text(stringResource(destination.label), color = ink,
-                    style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
-            }
+            NavigationBarItem(
+                selected = selected,
+                onClick = { navigate(destination) },
+                icon = { DestinationGlyph(destination, selected) },
+                label = { Text(stringResource(destination.label), textAlign = TextAlign.Center) },
+                modifier = Modifier.testTag("nav-" + destination.name),
+                colors = NavigationBarItemDefaults.colors(
+                    indicatorColor = AergisColors.Stage,
+                    selectedTextColor = AergisColors.Yellow,
+                    unselectedTextColor = AergisColors.Muted
+                )
+            )
         }
     }
+}
+
+@Composable
+private fun AergisNavigationRail(activeRoot: String?, navigate: (AergisDestination) -> Unit) {
+    NavigationRail(containerColor = AergisColors.Surface, windowInsets = WindowInsets(0, 0, 0, 0)) {
+        for (destination in AergisDestination.entries.filter { it.root }) {
+            val selected = activeRoot == destination.name
+            NavigationRailItem(
+                selected = selected,
+                onClick = { navigate(destination) },
+                icon = { DestinationGlyph(destination, selected) },
+                label = { Text(stringResource(destination.label), textAlign = TextAlign.Center) },
+                modifier = Modifier.testTag("nav-" + destination.name),
+                colors = NavigationRailItemDefaults.colors(
+                    indicatorColor = AergisColors.Stage,
+                    selectedTextColor = AergisColors.Yellow,
+                    unselectedTextColor = AergisColors.Muted
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun DestinationGlyph(destination: AergisDestination, selected: Boolean) {
+    AergisIcon(destination.glyph, Modifier.size(23.dp),
+        if (selected) AergisColors.Yellow else AergisColors.Muted)
 }
 
 @Composable

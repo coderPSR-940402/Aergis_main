@@ -21,64 +21,45 @@ import androidx.compose.ui.unit.dp
 import com.airgesture.control.R
 import com.airgesture.control.RegisteredGesture
 
-/** Operational controls always precede visual art; portrait and landscape remain usable. */
+/** Keeps input authority and camera shutdown on the same surface. */
 @Composable
 internal fun ControlCommandCenter(
     running: Boolean, actions: ProductActionState, statusLabel: Int, description: String,
     primaryLabel: Int, enabled: Boolean, onPrimary: () -> Unit, onStop: () -> Unit
 ) {
     val configuration = LocalConfiguration.current
-    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val compact = landscape || configuration.screenHeightDp < 650 ||
-        LocalDensity.current.fontScale >= 1.4f
+    val compact = configuration.screenHeightDp < 650 || LocalDensity.current.fontScale >= 1.4f
     val showStop = running && primaryLabel != R.string.stop_capture
     val signal = when (actions) {
         ProductActionState.ARMED -> AergisColors.Success
         ProductActionState.PAUSED -> AergisColors.Caution
         else -> AergisColors.Yellow
     }
-    Column(
-        Modifier.fillMaxWidth().testTag("control-cockpit").clip(AergisShapes.Stage)
-            .background(AergisColors.Deep)
-            .border(1.dp, signal.copy(alpha = .5f), AergisShapes.Stage)
-            .padding(if (compact) 12.dp else 18.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("control-cockpit"),
+        color = AergisColors.Surface, shape = AergisShapes.Stage,
+        border = BorderStroke(1.dp, AergisColors.Outline)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProductEyebrow(stringResource(R.string.product_session_label), AergisColors.Silver)
-            AergisStatusChip(stringResource(if (running) R.string.ui_capture_on else R.string.ui_capture_off), signal)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(statusLabel),
-                style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
-                color = AergisColors.Text, modifier = Modifier.semantics { heading() })
-            Text(description, color = AergisColors.StageHint, style = MaterialTheme.typography.bodyMedium)
-        }
-
-        // Keep Stop physically available alongside the primary control in landscape.
-        if (landscape && showStop) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CockpitPrimary(primaryLabel, enabled, onPrimary, Modifier.weight(1f))
-                CockpitStop(onStop, Modifier.weight(1f))
+        Column(Modifier.padding(if (compact) 16.dp else 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(44.dp).background(AergisColors.Stage, AergisShapes.Control), contentAlignment = Alignment.Center) {
+                    AergisIcon(AergisGlyph.CONTROL, Modifier.size(22.dp), signal)
+                }
+                Text(stringResource(statusLabel), Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineSmall, color = AergisColors.Text)
             }
-        } else {
-            CockpitPrimary(primaryLabel, enabled, onPrimary, Modifier.fillMaxWidth())
-            if (showStop) CockpitStop(onStop, Modifier.fillMaxWidth())
-        }
+            Text(description, color = AergisColors.Muted, style = MaterialTheme.typography.bodyMedium)
 
-        // A compact signature, below the operational controls. Never fake tracking telemetry.
-        if (!compact) {
-            Row(Modifier.fillMaxWidth().height(64.dp).testTag("cockpit-art"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(60.dp).background(AergisColors.StageShadow, AergisShapes.Control),
-                    contentAlignment = Alignment.Center) {
-                    HandDiagram(RegisteredGesture.OPEN_PALM, Modifier.size(52.dp), AergisColors.Silver, signal)
+            val sideBySide = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                LocalDensity.current.fontScale < 1.4f
+            if (sideBySide && showStop) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CockpitPrimary(primaryLabel, enabled, onPrimary, Modifier.weight(1f))
+                    CockpitStop(onStop, Modifier.weight(1f))
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HorizontalDivider(color = signal.copy(alpha = .6f), thickness = 2.dp)
-                    ProductEyebrow(stringResource(R.string.ui_brand_subtitle), AergisColors.Muted)
-                }
+            } else {
+                CockpitPrimary(primaryLabel, enabled, onPrimary, Modifier.fillMaxWidth())
+                if (showStop) CockpitStop(onStop, Modifier.fillMaxWidth())
             }
         }
     }
@@ -94,9 +75,6 @@ private fun CockpitPrimary(label: Int, enabled: Boolean, onClick: () -> Unit, mo
             disabledContainerColor = AergisColors.StageShadow, disabledContentColor = AergisColors.StageHint
         )
     ) {
-        AergisIcon(AergisGlyph.CONTROL, Modifier.size(19.dp),
-            if (enabled) AergisColors.Deep else AergisColors.StageHint)
-        Spacer(Modifier.width(8.dp))
         Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
     }
 }
@@ -130,9 +108,9 @@ internal fun ProductInputTiles(assignedCount: Int, onNavigate: (AergisDestinatio
                 InputTile(AergisDestination.MOTION, motion, Modifier.fillMaxWidth(), onNavigate)
             }
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InputTile(AergisDestination.GESTURES, assignments, Modifier.weight(1f), onNavigate)
-                InputTile(AergisDestination.MOTION, motion, Modifier.weight(1f), onNavigate)
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InputTile(AergisDestination.GESTURES, assignments, Modifier.weight(1f).fillMaxHeight(), onNavigate)
+                InputTile(AergisDestination.MOTION, motion, Modifier.weight(1f).fillMaxHeight(), onNavigate)
             }
         }
     }
@@ -143,13 +121,12 @@ private fun InputTile(
     destination: AergisDestination, caption: String, modifier: Modifier,
     onNavigate: (AergisDestination) -> Unit
 ) {
-    val gestures = destination == AergisDestination.GESTURES
     Surface(
         onClick = { onNavigate(destination) }, modifier = modifier, shape = AergisShapes.Card,
-        color = if (gestures) AergisColors.Raised else AergisColors.Surface,
+        color = AergisColors.Surface,
         border = BorderStroke(1.dp, AergisColors.Outline)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 AergisIcon(destination.glyph, Modifier.size(25.dp), AergisColors.Purple)
                 Spacer(Modifier.weight(1f))
@@ -173,13 +150,15 @@ internal fun GestureMappingRow(
             Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(Modifier.size(62.dp).background(AergisColors.Raised, AergisShapes.Control), contentAlignment = Alignment.Center) {
-                HandDiagram(gesture, Modifier.size(51.dp))
+            Box(Modifier.size(54.dp).background(AergisColors.Raised, AergisShapes.Control), contentAlignment = Alignment.Center) {
+                HandDiagram(gesture, Modifier.size(45.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(label, style = MaterialTheme.typography.titleSmall)
-                AergisStatusChip(action, AergisColors.Purple)
-                Text(help, style = MaterialTheme.typography.bodySmall, color = AergisColors.Muted)
+                Text(action, style = MaterialTheme.typography.bodyMedium,
+                    color = if (action == stringResource(R.string.action_disabled)) AergisColors.Muted else AergisColors.Yellow)
+                Text(help, style = MaterialTheme.typography.bodySmall, color = AergisColors.Muted,
+                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 restriction?.let { Text(it, color = AergisColors.Caution, style = MaterialTheme.typography.bodySmall) }
             }
             AergisIcon(AergisGlyph.ARROW, Modifier.size(18.dp), AergisColors.Purple)
