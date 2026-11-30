@@ -34,6 +34,7 @@ import com.airgesture.control.AirRuntime
 import com.airgesture.control.BuildConfig
 import com.airgesture.control.ControlMode
 import com.airgesture.control.GestureCaptureService
+import com.airgesture.control.R
 import com.airgesture.control.ui.*
 import java.util.Locale
 
