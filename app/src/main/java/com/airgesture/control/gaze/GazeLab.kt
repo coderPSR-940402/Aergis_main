@@ -96,6 +96,11 @@ internal object GazeLab {
         return signal.estimate(now)
     }
 
+    @Synchronized fun signalSnapshot(context: LiveContext, now: Long): LiveGazeSignal.Snapshot? {
+        if (context != liveContext) return null
+        return signal.snapshot(now)
+    }
+
     fun offer(id: Long, context: Context, frame: RgbaFrameData, timestamp: Long, ageMs: Long,
         live: LiveContext?, handTracking: Boolean) {
         if (listener == null && !settings.value.enabled) return

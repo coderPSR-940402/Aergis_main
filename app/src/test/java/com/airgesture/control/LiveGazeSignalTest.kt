@@ -30,7 +30,18 @@ class LiveGazeSignalTest {
         assertNull(signal.estimate(1610L))
         signal.accept(right, 1750L, display)
         assertEquals(right, signal.estimate(1760L))
+        val snapshot = signal.snapshot(1760L)
+        assertEquals(true, snapshot.stable)
+        assertEquals(10L, snapshot.ageMs)
+        assertEquals(6L, snapshot.acceptedSamples)
+        assertEquals(1L, snapshot.rejectedSamples)
+        assertEquals(1L, snapshot.dropoutSamples)
+        assertEquals(1, snapshot.consecutiveStableSamples)
         signal.clear()
         assertNull(signal.estimate(1761L))
+        val cleared = signal.snapshot(1761L)
+        assertEquals(false, cleared.stable)
+        assertNull(cleared.ageMs)
+        assertEquals(0L, cleared.acceptedSamples)
     }
 }
