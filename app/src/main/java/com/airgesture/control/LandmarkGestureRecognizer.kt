@@ -52,20 +52,23 @@ internal object LandmarkGestureRecognizer {
         // projection with contact here: the pointer's contact channel wins arbitration
         // before any mapped command, while pointer-disabled poses remain recognizable.
         fun matches(vararg extended: Boolean) = extended.indices.all { if (extended[it]) up[it] else down[it] }
-        val pose = when {
-            thumbOut && matches(true, false, false, false) -> RegisteredGesture.L_SHAPE
-            thumbOut && matches(true, true, false, false) -> RegisteredGesture.THUMB_INDEX_MIDDLE
-            thumbIn && matches(true, false, false, true) -> RegisteredGesture.HORNS
-            thumbOut && matches(true, true, true, false) -> RegisteredGesture.FOUR_LITTLE_FOLDED
-            thumbIn && matches(false, true, true, true) && distance(4, 8) > scale * .3f -> RegisteredGesture.THREE_OUTER_FINGERS
-            thumbOut && matches(false, true, true, true) -> RegisteredGesture.FOUR_INDEX_FOLDED
-            distance(4, 8) < scale * .18f && down[0] && up.drop(1).all { it } -> RegisteredGesture.OK
-            up == listOf(true, true, true, false) && down[3] && thumbIn -> RegisteredGesture.THREE_FINGERS
-            up.all { it } && thumbIn -> RegisteredGesture.FOUR_FINGERS
-            down.take(3).all { it } && up[3] && thumbOut -> RegisteredGesture.SHAKA
-            down.take(3).all { it } && up[3] && thumbIn -> RegisteredGesture.PINKY_ONLY
-            else -> null
+        val candidates = buildList {
+            if (thumbOut && matches(true, false, false, false)) add(RegisteredGesture.L_SHAPE)
+            if (thumbOut && matches(true, true, false, false)) add(RegisteredGesture.THUMB_INDEX_MIDDLE)
+            if (thumbIn && matches(true, false, false, true)) add(RegisteredGesture.HORNS)
+            if (thumbOut && matches(true, true, true, false)) add(RegisteredGesture.FOUR_LITTLE_FOLDED)
+            if (thumbIn && matches(false, true, true, true) && distance(4, 8) > scale * .3f)
+                add(RegisteredGesture.THREE_OUTER_FINGERS)
+            if (thumbOut && matches(false, true, true, true)) add(RegisteredGesture.FOUR_INDEX_FOLDED)
+            if (distance(4, 8) < scale * .18f && down[0] && up.drop(1).all { it }) add(RegisteredGesture.OK)
+            if (up == listOf(true, true, true, false) && down[3] && thumbIn)
+                add(RegisteredGesture.THREE_FINGERS)
+            if (up.all { it } && thumbIn) add(RegisteredGesture.FOUR_FINGERS)
+            if (down.take(3).all { it } && up[3] && thumbOut) add(RegisteredGesture.SHAKA)
+            if (down.take(3).all { it } && up[3] && thumbIn) add(RegisteredGesture.PINKY_ONLY)
         }
+        // Never pick an arbitrary command when noisy landmarks satisfy two pose rules.
+        val pose = candidates.singleOrNull()
         return pose?.takeIf { gesture -> GestureLandmarkRequirements.joints(gesture).all(::usable) }
             ?.let { GestureSignal(it.signalName, .85f) }
     }
