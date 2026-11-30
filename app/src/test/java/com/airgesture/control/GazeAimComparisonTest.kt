@@ -36,7 +36,20 @@ class GazeAimComparisonTest {
         assertEquals(1, result.unavailableHandTargets)
         assertTrue(result.samples > 0)
         assertEquals(result.samples, result.unavailableGaze)
-        assertEquals(result.meanErrorPx.getValue(GazeAimComparison.Policy.HAND_ONLY),
-            result.meanErrorPx.getValue(GazeAimComparison.Policy.VALIDATED_RADIUS), .00001)
+        assertFalse(result.meanErrorPx.containsKey(GazeAimComparison.Policy.INCUMBENT))
+        assertFalse(result.meanErrorPx.containsKey(GazeAimComparison.Policy.VALIDATED_RADIUS))
+    }
+
+    @Test fun receivedButUnusableEyeFramesAreCountedSeparately() {
+        val comparison = GazeAimComparison(GazeDisplay(1000, 2000, 0), null)
+        comparison.startTarget(Point(.52f, .5f), 1000L)
+        comparison.observeGaze(null, 1030L)
+        comparison.observeGaze(Point(.7f, .7f), 1200L)
+        for (time in 1020L..2400L step 30) comparison.observeHand(Point(.5f, .5f), time, time, "owned")
+        val result = comparison.result()
+        assertEquals(2, result.eyeFrames)
+        assertEquals(1, result.modeledEyeFrames)
+        assertEquals(result.samples, result.unavailableGaze)
+        assertFalse(result.meanErrorPx.containsKey(GazeAimComparison.Policy.VALIDATED_RADIUS))
     }
 }

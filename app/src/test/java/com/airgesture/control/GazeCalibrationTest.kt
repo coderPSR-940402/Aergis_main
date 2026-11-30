@@ -3,6 +3,16 @@ import com.airgesture.control.gaze.GazeCalibration
 import org.junit.Assert.*
 import org.junit.Test
 class GazeCalibrationTest {
+    @Test fun headDriftDoesNotMoveTheEstimateWhenIrisFeaturesAlreadyPredictTargets() {
+        val fit = GazeCalibration()
+        val points = listOf(.15, .5, .85)
+        val samples = points.flatMap { x -> points.map { y ->
+            GazeCalibration.Sample(doubleArrayOf(.45 + .05 * x, .12 + .045 * y, .5, .5 + .2 * (y - .5)), x, y)
+        } }
+        assertTrue(fit.fit(samples))
+        val lookingAtCenter = doubleArrayOf(.475, .1425, .5, .56)
+        assertEquals(.5f, fit.estimate(lookingAtCenter)!!.second, .015f)
+    }
     @Test fun regularizationDoesNotFlattenUsableNarrowEyeMotion() {
         val fit = GazeCalibration()
         val points = listOf(.15, .5, .85)

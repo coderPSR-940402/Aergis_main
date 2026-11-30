@@ -12,7 +12,8 @@ internal class GazeAimComparison(private val display: GazeDisplay, private val r
 
     data class Result(val targets: Int, val unavailableHandTargets: Int, val samples: Int,
         val unavailableGaze: Int, val toward: Int, val away: Int, val neutral: Int,
-        val outsideRadius: Int, val meanErrorPx: Map<Policy, Double>)
+        val outsideRadius: Int, val eyeFrames: Int, val modeledEyeFrames: Int,
+        val meanErrorPx: Map<Policy, Double>)
 
     private val gazeSignal = LiveGazeSignal()
     private val incumbent = GazeAimAssist()
@@ -35,6 +36,8 @@ internal class GazeAimComparison(private val display: GazeDisplay, private val r
     private var away = 0
     private var neutral = 0
     private var outsideRadius = 0
+    private var eyeFrames = 0
+    private var modeledEyeFrames = 0
 
     fun startTarget(point: Point, drawnAt: Long) {
         target = point
@@ -51,7 +54,10 @@ internal class GazeAimComparison(private val display: GazeDisplay, private val r
     }
 
     fun observeGaze(point: Point?, capturedAt: Long) {
-        if (target != null && capturedAt >= shownAt) gazeSignal.accept(point, capturedAt, display)
+        if (target == null || capturedAt < shownAt) return
+        eyeFrames++
+        if (point != null) modeledEyeFrames++
+        gazeSignal.accept(point, capturedAt, display)
     }
 
     fun observeHand(hand: Point, timestamp: Long, observedAt: Long, handOwner: String) {
@@ -101,8 +107,16 @@ internal class GazeAimComparison(private val display: GazeDisplay, private val r
         if (targetSamples == 0) unavailableHandTargets++
     }
 
-    fun result(): Result = Result(targets, unavailableHandTargets, samples, unavailableGaze, toward, away,
-        neutral, outsideRadius, if (samples == 0) emptyMap() else Policy.entries.associateWith { totals[it.ordinal] / samples })
+    fun result(): Result {
+        val policies = Policy.entries.filter { policy -> when (policy) {
+            Policy.HAND_ONLY, Policy.LOWER_HAND_GAIN -> true
+            Policy.INCUMBENT -> samples > unavailableGaze
+            Policy.VALIDATED_RADIUS -> samples > unavailableGaze && radius != null
+        } }
+        val means = if (samples == 0) emptyMap() else policies.associateWith { totals[it.ordinal] / samples }
+        return Result(targets, unavailableHandTargets, samples, unavailableGaze, toward, away,
+            neutral, outsideRadius, eyeFrames, modeledEyeFrames, means)
+    }
 
     private fun addError(policy: Policy, point: Point, goal: Point) {
         totals[policy.ordinal] += display.distance(point.x - goal.x, point.y - goal.y) * minOf(display.width, display.height)

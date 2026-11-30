@@ -262,8 +262,6 @@ class GazeLabActivity : ComponentActivity() {
                     else "Confirmation ${validationIndex - GazeValidation.targets.size + 1}/${GazeValidation.confirmationTargets.size}"
                     else -> "Calibration " + (calibrationCount + 1) + "/9"
                 }, if (complete) AergisColors.Success else AergisColors.Purple)
-                Text(statusText, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyMedium, color = AergisColors.Text, minLines = 2)
                 if (!cameraStarted && !calibrationFailed &&
                     (comparison != null || !complete && !showExisting || canEnable || fit.model != null)) {
                     AergisButton(::startCamera, Modifier.fillMaxWidth(),
@@ -290,8 +288,12 @@ class GazeLabActivity : ComponentActivity() {
                         stateDescription = canvasState
                     })
                 }
-                Column(Modifier.fillMaxWidth().heightIn(max = areaHeight * (if (showCanvas) .42f else .75f))
+                val controlsHeight = if (showCanvas) Modifier.height(areaHeight * .42f)
+                    else Modifier.heightIn(max = areaHeight * .75f)
+                Column(Modifier.fillMaxWidth().then(controlsHeight)
                     .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(statusText, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium, color = AergisColors.Text)
                     if (comparison != null) {
                         Text("Cyan is hand-only aim. Look and point at each yellow target, then hold steady.",
                             color = AergisColors.Muted, style = MaterialTheme.typography.bodySmall)
@@ -437,14 +439,17 @@ class GazeLabActivity : ComponentActivity() {
         }
         val scores = session.measure.result()
         val means = if (scores.samples == 0) "No steady owned hand samples."
-        else scores.meanErrorPx.entries.joinToString("\n") { (policy, error) ->
-            String.format(Locale.getDefault(), "%s  %.1f px", policy.label, error)
+        else GazeAimComparison.Policy.entries.joinToString("\n") { policy ->
+            val error = scores.meanErrorPx[policy]
+            if (error == null) "${policy.label}  Unavailable"
+            else String.format(Locale.getDefault(), "%s  %.1f px", policy.label, error)
         }
         val coverage = if (session.radius == null) "Radius unavailable."
         else "${scores.outsideRadius} gaze estimates outside the radius."
         comparisonResult = "Mean target error\n$means\n\n${scores.samples} steady hand samples from " +
             "${scores.targets - scores.unavailableHandTargets}/${scores.targets} targets. " +
-            "${scores.unavailableGaze} samples without gaze. Gaze direction toward ${scores.toward}, " +
+            "${scores.unavailableGaze} samples without fresh, stable gaze. " +
+            "${scores.modeledEyeFrames}/${scores.eyeFrames} eye frames produced a model estimate. Gaze direction toward ${scores.toward}, " +
             "away ${scores.away}, neutral ${scores.neutral}. $coverage"
         endComparison("Comparison complete. Each policy used the same hand path and gaze samples.")
     }

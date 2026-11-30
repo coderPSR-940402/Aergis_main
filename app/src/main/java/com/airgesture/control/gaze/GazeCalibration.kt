@@ -24,35 +24,19 @@ internal class GazeCalibration {
         val limits = (0..3).map { i -> samples.minOf { it.features[i] } to samples.maxOf { it.features[i] } }
         if ((0..1).any { limits[it].second - limits[it].first < .01 }) return false
 
-        // Start with equal weights, then down-weight samples with a large residual.
-        // This keeps a single blink/landmark glitch from dominating a small calibration set.
-        var weights = DoubleArray(samples.size) { 1.0 }
-        var candidate: Array<DoubleArray>? = null
-        repeat(ROBUST_ITERATIONS) {
-            candidate = fitWeighted(samples, weights, limits) ?: return false
-            val current = candidate!!
-            weights = samples.map { sample ->
-                val f = doubleArrayOf(1.0, *sample.features)
-                val dx = predict(current[0], f) - sample.x
-                val dy = predict(current[1], f) - sample.y
-                val residual = max(abs(dx), abs(dy))
-                // Huber-style influence: retain good points, reduce outlier influence.
-                if (residual <= HUBER_DELTA) 1.0 else HUBER_DELTA / residual
-            }.toDoubleArray()
-        }
-
-        val fitted = candidate ?: return false
-        val reliable = samples.indices.filter { weights[it] >= MIN_INLIER_WEIGHT }
-        if (reliable.size < MIN_INLIERS) return false
-        val inlierError = reliable.maxOf { index ->
-            val sample = samples[index]
-            val f = doubleArrayOf(1.0, *sample.features)
-            max(abs(predict(fitted[0], f) - sample.x), abs(predict(fitted[1], f) - sample.y))
-        }
-        // Training residual rejects a broken fit, but intentionally excludes samples
-        // whose robust weight identifies them as isolated corrupted observations.
-        if (inlierError > MAX_TRAINING_ERROR) return false
-        if (fitted.any { row -> row.any { !it.isFinite() } }) return false
+        val irisOnly = robustFit(samples, limits, includeHead = false)
+        val withHead = robustFit(samples, limits, includeHead = true)
+        val fitted = when {
+            irisOnly == null -> withHead
+            withHead == null -> irisOnly
+            else -> {
+                // A nine-point sweep can correlate head movement with target order.
+                // Keep head translation only when it improves out-of-sample targets.
+                val irisError = crossValidatedError(samples, limits, includeHead = false)
+                val headError = crossValidatedError(samples, limits, includeHead = true)
+                if (headError.isFinite() && headError + MIN_HEAD_IMPROVEMENT < irisError) withHead else irisOnly
+            }
+        } ?: return false
         val postureSamples = samples.mapNotNull(Sample::posture)
         if (postureSamples.isNotEmpty() &&
             (postureSamples.size != samples.size || postureSamples.any { sample ->
@@ -94,19 +78,70 @@ internal class GazeCalibration {
         const val MIN_INLIER_WEIGHT = .5
         const val MIN_INLIERS = 7
         const val MAX_TRAINING_ERROR = .15
+        const val MIN_HEAD_IMPROVEMENT = .01
 
         fun valid(features: DoubleArray) = features.size == 4 && features.all { it.isFinite() }
 
         fun predict(weights: DoubleArray, features: DoubleArray): Double =
             weights.indices.sumOf { weights[it] * features[it] }
 
+        fun crossValidatedError(samples: List<Sample>, limits: List<Pair<Double, Double>>, includeHead: Boolean): Double {
+            val errors = samples.indices.map { index ->
+                val training = samples.filterIndexed { i, _ -> i != index }
+                val fit = robustFit(training, limits, includeHead) ?: return@map Double.POSITIVE_INFINITY
+                val sample = samples[index]
+                val f = doubleArrayOf(1.0, *sample.features)
+                max(abs(predict(fit[0], f) - sample.x), abs(predict(fit[1], f) - sample.y))
+            }.sorted()
+            // One corrupted fixation should not determine the selected model.
+            return errors.dropLast(1).average()
+        }
+
+        fun robustFit(samples: List<Sample>, limits: List<Pair<Double, Double>>,
+            includeHead: Boolean): Array<DoubleArray>? {
+            // Start with equal weights, then down-weight samples with a large residual.
+            // This keeps a single blink/landmark glitch from dominating a small calibration set.
+            var weights = DoubleArray(samples.size) { 1.0 }
+            var candidate: Array<DoubleArray>? = null
+            repeat(ROBUST_ITERATIONS) {
+                candidate = fitWeighted(samples, weights, limits, includeHead) ?: return null
+                val current = candidate
+                weights = samples.map { sample ->
+                    val f = doubleArrayOf(1.0, *sample.features)
+                    val dx = predict(current[0], f) - sample.x
+                    val dy = predict(current[1], f) - sample.y
+                    val residual = max(abs(dx), abs(dy))
+                    // Huber-style influence: retain good points, reduce outlier influence.
+                    if (residual <= HUBER_DELTA) 1.0 else HUBER_DELTA / residual
+                }.toDoubleArray()
+            }
+
+            val fitted = candidate ?: return null
+            val reliable = samples.indices.filter { weights[it] >= MIN_INLIER_WEIGHT }
+            if (reliable.size < MIN_INLIERS) return null
+            val inlierError = reliable.maxOf { index ->
+                val sample = samples[index]
+                val f = doubleArrayOf(1.0, *sample.features)
+                max(abs(predict(fitted[0], f) - sample.x), abs(predict(fitted[1], f) - sample.y))
+            }
+            // Training residual rejects a broken fit, but intentionally excludes samples
+            // whose robust weight identifies them as isolated corrupted observations.
+            if (inlierError > MAX_TRAINING_ERROR) return null
+            if (fitted.any { row -> row.any { !it.isFinite() } }) return null
+            return fitted
+        }
+
         /** Solves two weighted ridge regressions using pivoted Gauss-Jordan elimination. */
         fun fitWeighted(samples: List<Sample>, weights: DoubleArray,
-            limits: List<Pair<Double, Double>>): Array<DoubleArray>? {
+            limits: List<Pair<Double, Double>>, includeHead: Boolean): Array<DoubleArray>? {
             val matrix = Array(FEATURE_COUNT) { DoubleArray(FEATURE_COUNT + 2) }
             samples.forEachIndexed { index, sample ->
                 val weight = weights[index].coerceIn(.05, 1.0)
                 val f = doubleArrayOf(1.0, *sample.features)
+                if (!includeHead) {
+                    f[3] = 0.0
+                    f[4] = 0.0
+                }
                 for (i in 0 until FEATURE_COUNT) {
                     for (j in 0 until FEATURE_COUNT) matrix[i][j] += weight * f[i] * f[j]
                     matrix[i][FEATURE_COUNT] += weight * f[i] * sample.x
@@ -118,7 +153,7 @@ internal class GazeCalibration {
             for (i in 1 until FEATURE_COUNT) {
                 val (min, max) = limits[i - 1]
                 val span = (max - min).coerceAtLeast(.001)
-                matrix[i][i] += RIDGE_LAMBDA * span * span
+                matrix[i][i] += if (!includeHead && i >= 3) 1.0 else RIDGE_LAMBDA * span * span
             }
 
             for (column in 0 until FEATURE_COUNT) {
