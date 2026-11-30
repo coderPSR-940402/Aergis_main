@@ -384,7 +384,6 @@
     <string name="gaze_auto_on">Auto: ON</string>
     <string name="gaze_auto_off">Auto: OFF</string>
     <string name="gaze_sample_guidance">Fresh stable eye frames: %1$d/5. Auto capture waits for a steady gaze. Yellow is the target, cyan is the estimate.</string>
-    <string name="gaze_assist">Gaze assist</string>
     <string name="gaze_assist_description">Helps steady hand aim after you arm control.</string>
     <string name="gaze_restart">Restart calibration</string>
     <string name="gaze_leave">Leave lab</string>
