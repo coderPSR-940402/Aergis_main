@@ -14,12 +14,13 @@ internal enum class AergisDestination(val label: Int, val glyph: AergisGlyph, va
     LIVE(R.string.product_live, AergisGlyph.TRACKING),
     MOTION(R.string.product_motion, AergisGlyph.MOTION),
     MOTION_PRACTICE(R.string.product_motion_practice, AergisGlyph.MOTION),
+    GUIDED_CONTROLS(R.string.guided_controls, AergisGlyph.GESTURES),
     LEARN(R.string.product_learn, AergisGlyph.GESTURES),
     DIAGNOSTICS(R.string.product_diagnostics, AergisGlyph.TRACKING),
     ADVANCED(R.string.product_advanced, AergisGlyph.SETTINGS),
     ABOUT(R.string.product_about, AergisGlyph.CONTROL);
 
-    val disarmsOnEntry: Boolean get() = this in setOf(CALIBRATION, PRACTICE, LEARN, MOTION_PRACTICE)
+    val disarmsOnEntry: Boolean get() = this in setOf(CALIBRATION, PRACTICE, LEARN, MOTION_PRACTICE, GUIDED_CONTROLS)
 }
 
 /** String IDs survive recreation without making navigation an engine dependency. */

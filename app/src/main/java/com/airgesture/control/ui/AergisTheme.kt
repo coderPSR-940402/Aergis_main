@@ -1,6 +1,5 @@
 package com.airgesture.control.ui
 
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -15,25 +14,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object AergisColors {
-    val Background = Color(0xFF0B0E0C)
-    val Surface = Color(0xFF151A16)
-    val Raised = Color(0xFF232B24)
-    val Deep = Color(0xFF101510)
-    val Outline = Color(0xFF39443A)
-    val Text = Color(0xFFF2F5ED)
-    val Muted = Color(0xFFB3BDB0)
-    val Silver = Color(0xFFDBE3D5)
-    // Legacy token names retained so every existing screen inherits the Vector palette.
-    val Purple = Color(0xFFCDFA76)
-    val Stage = Color(0xFF26391A)
-    val StageShadow = Color(0xFF192313)
-    val OnStage = Color(0xFFF7FFE9)
-    val StageHint = Color(0xFFDDE8D2)
-    val Yellow = Color(0xFFCDFA76)
-    val Cyan = Color(0xFFA7D8CD)
-    val Success = Color(0xFF80E9BD)
-    val Caution = Color(0xFFFFD48A)
-    val Error = Color(0xFFFF9CAA)
+    val Background = Color(0xFF0B1120)
+    val Surface = Color(0xFF111B2D)
+    val Raised = Color(0xFF1B2940)
+    val Deep = Color(0xFF071522)
+    val Outline = Color(0xFF33475F)
+    val Text = Color(0xFFF3F7FC)
+    val Muted = Color(0xFFADC0D5)
+    val Silver = Color(0xFFDCE7F2)
+    // Legacy token names retained so every existing screen inherits the updated palette.
+    val Purple = Color(0xFF86EBDD)
+    val Stage = Color(0xFF123640)
+    val StageShadow = Color(0xFF14273B)
+    val OnStage = Color(0xFFEBFDFA)
+    val StageHint = Color(0xFFBCDBE3)
+    val Yellow = Color(0xFF86EBDD)
+    val Cyan = Color(0xFF9CCEFF)
+    val Success = Color(0xFF93E7BC)
+    val Caution = Color(0xFFFFD68F)
+    val Error = Color(0xFFFFA9B9)
 }
 
 internal object AergisSpace {
@@ -46,19 +45,19 @@ internal object AergisSpace {
 }
 
 internal object AergisShapes {
-    val Card = RoundedCornerShape(12.dp)
-    val Stage = CutCornerShape(topEnd = 28.dp, bottomStart = 12.dp)
-    val Control = RoundedCornerShape(8.dp)
-    val Chip = RoundedCornerShape(6.dp)
+    val Card = RoundedCornerShape(18.dp)
+    val Stage = RoundedCornerShape(24.dp)
+    val Control = RoundedCornerShape(12.dp)
+    val Chip = RoundedCornerShape(14.dp)
     val Segment = RoundedCornerShape(12.dp)
     /** Aergis brand detail: used sparingly, for the primary command and brand marks only. */
-    val Brand = CutCornerShape(topEnd = 16.dp, bottomStart = 16.dp)
+    val Brand = RoundedCornerShape(14.dp)
 }
 
 internal object AergisType {
-    /** Wide-tracked wordmark. Minimal use. */
-    val Brand = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 18.sp, lineHeight = 24.sp,
-        fontWeight = FontWeight.Black, letterSpacing = 2.2.sp)
+    /** Compact wordmark. */
+    val Brand = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 20.sp, lineHeight = 26.sp,
+        fontWeight = FontWeight.Bold, letterSpacing = .1.sp)
     /** Tabular numerals so changing telemetry does not jitter horizontally. */
     val Telemetry = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 20.sp, lineHeight = 26.sp,
         fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
@@ -83,8 +82,8 @@ private fun style(size: Int, height: Int, weight: FontWeight = FontWeight.Normal
 )
 
 private val typography = Typography(
-    displaySmall = style(42, 44, FontWeight.Black).copy(letterSpacing = (-1.6).sp),
-    headlineLarge = style(36, 40, FontWeight.Black).copy(letterSpacing = (-1.3).sp),
+    displaySmall = style(42, 44, FontWeight.Bold).copy(letterSpacing = (-1.6).sp),
+    headlineLarge = style(36, 40, FontWeight.Bold).copy(letterSpacing = (-1.3).sp),
     headlineMedium = style(28, 33, FontWeight.Bold).copy(letterSpacing = (-.7).sp),
     headlineSmall = style(22, 28, FontWeight.Bold).copy(letterSpacing = (-.4).sp),
     titleLarge = style(20, 26, FontWeight.Medium),

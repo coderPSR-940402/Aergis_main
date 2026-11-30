@@ -23,6 +23,17 @@ internal object GazeValidation {
         Target("Left edge", .10f, .48f),
         Target("Center", .54f, .54f)
     )
+    val confirmationTargets: List<Target> = listOf(
+        Target("Confirmation center", .46f, .46f),
+        Target("Confirmation bottom-left", .12f, .88f),
+        Target("Confirmation right edge", .88f, .47f),
+        Target("Confirmation top-left", .12f, .12f),
+        Target("Confirmation bottom edge", .55f, .88f),
+        Target("Confirmation top-right", .88f, .12f),
+        Target("Confirmation left edge", .12f, .55f),
+        Target("Confirmation bottom-right", .88f, .88f),
+        Target("Confirmation top edge", .45f, .12f)
+    )
 
     /** Signed prediction minus target: positive x is right, positive y is down. */
     data class Error(
@@ -63,6 +74,18 @@ internal object GazeValidation {
         val summary = summarize(errors.filterNotNull()) ?: return false
         return summary.medianPercent <= 5.0 && summary.worstPercent <= 10.0
     }
+
+    /** Bounds all observed usable exposures and reserves one percent of the short edge. */
+    fun empiricalRadius(display: GazeDisplay, exposures: List<List<Error>?>): Float? {
+        if (exposures.size != targets.size || exposures.any { it.isNullOrEmpty() }) return null
+        val worst = exposures.filterNotNull().flatten().maxOf(Error::distancePx)
+        val radius = (worst / minOf(display.width, display.height)).toFloat() + .01f
+        return radius.takeIf { it.isFinite() && it > 0f && it < GazeAimAssist.NEARBY_RADIUS }
+    }
+
+    fun isCovered(display: GazeDisplay, radius: Float, exposures: List<Error>?): Boolean =
+        !exposures.isNullOrEmpty() && radius.isFinite() && radius > 0f &&
+            exposures.all { it.distancePx.isFinite() && it.distancePx <= radius * minOf(display.width, display.height) }
 
     /**
      * Validation rejection is evidence of non-coverage, never an ignorable missing value.

@@ -8,13 +8,20 @@ class DirectMotionControllerTest {
         val c = DirectMotionController()
         repeat(100) { assertNull(c.process(Point3D(it / 100f, .5f), .2f, 1f, it * 20L, "a", 0L, true)) }
     }
-    @Test fun everyDirectionRequiresClutchAndFiresOnce() {
-        for ((dx, dy, action) in listOf(Triple(-.2f,0f,AirAction.SWIPE_LEFT),Triple(.2f,0f,AirAction.SWIPE_RIGHT),
-            Triple(0f,-.2f,AirAction.SCROLL_UP),Triple(0f,.2f,AirAction.SCROLL_DOWN))) {
-            val c = DirectMotionController(); c.arm("a", 0, 0)
-            for (t in listOf(0L, 100L, 150L)) assertNull(c.process(Point3D(.5f,.5f), .2f, 1f, t,"a",0,true))
-            assertEquals(action,c.process(Point3D(.5f+dx,.5f+dy),.2f,1f,300,"a",0,true))
-            assertNull(c.process(Point3D(.5f+dx,.5f+dy),.2f,1f,400,"a",0,true))
+    @Test fun detectorReturnsOnlyTheDirectionAndConsumesTheClutch() {
+        for ((x, y, direction) in listOf(
+            Triple(.3f, .5f, ArmedMotionDirection.LEFT),
+            Triple(.7f, .5f, ArmedMotionDirection.RIGHT),
+            Triple(.5f, .3f, ArmedMotionDirection.UP),
+            Triple(.5f, .7f, ArmedMotionDirection.DOWN)
+        )) {
+            val controller = DirectMotionController()
+            controller.arm("owner", 3L, 0L)
+            assertNull(controller.process(Point3D(.5f, .5f), .2f, 1f, 0L, "owner", 3L, true))
+            assertNull(controller.process(Point3D(.5f, .5f), .2f, 1f, 150L, "owner", 3L, true))
+            assertEquals(direction, controller.process(Point3D(x, y), .2f, 1f, 300L, "owner", 3L, true))
+            assertFalse(controller.active)
+            assertNull(controller.process(Point3D(x, y), .2f, 1f, 350L, "owner", 3L, true))
         }
     }
     @Test fun lossOwnerEpochAndStalenessCancel() {

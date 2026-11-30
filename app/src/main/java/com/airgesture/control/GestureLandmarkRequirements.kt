@@ -16,7 +16,12 @@ internal object GestureLandmarkRequirements {
         RegisteredGesture.FOUR_LITTLE_FOLDED, RegisteredGesture.FOUR_INDEX_FOLDED,
         RegisteredGesture.DOUBLE_GUN_LEFT, RegisteredGesture.DOUBLE_GUN_RIGHT,
         RegisteredGesture.DOUBLE_GUN_UP, RegisteredGesture.DOUBLE_GUN_DOWN -> extendedThumb
+        RegisteredGesture.THUMB_INDEX_CONTACT -> alternateContact
+        RegisteredGesture.PALM_TILT_LEFT, RegisteredGesture.PALM_TILT_RIGHT -> palmTilt
         RegisteredGesture.THUMB_UP, RegisteredGesture.THUMB_DOWN, RegisteredGesture.I_LOVE_YOU,
         null -> classifierThumb
     }
+
+    private val alternateContact = intArrayOf(4, 5, 8, 12, 17)
+    private val palmTilt = alternateContact + intArrayOf(0, 9)
 }

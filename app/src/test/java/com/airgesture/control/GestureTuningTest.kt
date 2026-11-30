@@ -5,7 +5,9 @@ import org.junit.Test
 
 class GestureTuningTest {
     @Test fun expandedCatalogWorksAlongsidePointerWithoutEnablingCompetingTouchCommands() {
-        assertEquals(35, AirAction.entries.count { it != AirAction.NONE })
+        assertEquals(38, AirAction.entries.count { it != AirAction.NONE })
+        assertTrue(listOf(AirAction.PAUSE_CONTROL, AirAction.ADJUST_SELECTED_UP, AirAction.ADJUST_SELECTED_DOWN)
+            .all { it.isUserMappable })
         for (action in AirAction.entries.filter { it != AirAction.NONE }) {
             assertTrue(GestureActionPolicy.isClassifierActionEnabled(true, action, false))
             assertEquals(!action.usesPointerTouch, GestureActionPolicy.isClassifierActionEnabled(true, action, true))

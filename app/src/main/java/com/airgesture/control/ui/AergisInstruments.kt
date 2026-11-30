@@ -88,13 +88,17 @@ private fun DrawScope.drawPose(gesture: RegisteredGesture, color: Color, accent:
         RegisteredGesture.PINKY_ONLY, RegisteredGesture.SHAKA -> setOf(3)
         RegisteredGesture.I_LOVE_YOU, RegisteredGesture.HORNS -> setOf(0, 3)
         RegisteredGesture.THREE_FINGERS, RegisteredGesture.FOUR_LITTLE_FOLDED -> setOf(0, 1, 2)
-        RegisteredGesture.OK, RegisteredGesture.THREE_OUTER_FINGERS, RegisteredGesture.FOUR_INDEX_FOLDED -> setOf(1, 2, 3)
+        RegisteredGesture.OK, RegisteredGesture.THREE_OUTER_FINGERS, RegisteredGesture.FOUR_INDEX_FOLDED,
+        RegisteredGesture.THUMB_INDEX_CONTACT -> setOf(1, 2, 3)
         RegisteredGesture.OPEN_PALM, RegisteredGesture.FOUR_FINGERS -> setOf(0, 1, 2, 3)
+        RegisteredGesture.PALM_TILT_LEFT, RegisteredGesture.PALM_TILT_RIGHT -> setOf(1, 2)
     }
     val rotation = when (gesture) {
         RegisteredGesture.DOUBLE_GUN_LEFT -> -90f
         RegisteredGesture.DOUBLE_GUN_RIGHT -> 90f
         RegisteredGesture.DOUBLE_GUN_DOWN -> 180f
+        RegisteredGesture.PALM_TILT_LEFT -> -32f
+        RegisteredGesture.PALM_TILT_RIGHT -> 32f
         else -> 0f
     }
     val wrist = Offset(54f, 94f)
@@ -104,7 +108,7 @@ private fun DrawScope.drawPose(gesture: RegisteredGesture, color: Color, accent:
     val thumbTip = when (gesture) {
         RegisteredGesture.THUMB_UP -> Offset(20f, 27f)
         RegisteredGesture.THUMB_DOWN -> Offset(18f, 101f)
-        RegisteredGesture.OK -> Offset(34f, 44f)
+        RegisteredGesture.OK, RegisteredGesture.THUMB_INDEX_CONTACT -> Offset(34f, 44f)
         RegisteredGesture.OPEN_PALM, RegisteredGesture.I_LOVE_YOU, RegisteredGesture.SHAKA,
         RegisteredGesture.L_SHAPE, RegisteredGesture.THUMB_INDEX_MIDDLE, RegisteredGesture.FOUR_LITTLE_FOLDED,
         RegisteredGesture.FOUR_INDEX_FOLDED, RegisteredGesture.DOUBLE_GUN_LEFT, RegisteredGesture.DOUBLE_GUN_RIGHT,
@@ -126,7 +130,7 @@ private fun DrawScope.drawPose(gesture: RegisteredGesture, color: Color, accent:
             val delta = tip - base
             val points = when {
                 index in extended -> listOf(base, base + delta * .42f, base + delta * .73f, tip)
-                gesture == RegisteredGesture.OK && index == 0 ->
+                (gesture == RegisteredGesture.OK || gesture == RegisteredGesture.THUMB_INDEX_CONTACT) && index == 0 ->
                     listOf(base, Offset(44f, 40f), Offset(40f, 36f), thumbTip)
                 else -> listOf(base, base + Offset(0f, -10f), base + Offset(5f, -8f), base + Offset(4f, 1f))
             }

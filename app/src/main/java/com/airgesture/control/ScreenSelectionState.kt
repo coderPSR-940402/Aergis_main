@@ -20,6 +20,10 @@ internal class ScreenSelectionState {
         if (result == null) clear()
         return result
     }
+    fun select(key: String, contextKey: String) {
+        selected = key
+        context = contextKey
+    }
     fun confirm(keys: List<String>, contextKey: String): String? {
         val result = retain(keys, contextKey)
         clear()

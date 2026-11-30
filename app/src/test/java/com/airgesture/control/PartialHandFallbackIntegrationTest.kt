@@ -136,7 +136,7 @@ class PartialHandFallbackIntegrationTest {
         } }
         assertTrue(fit.fit(samples))
         engine.gazeDisplay = display
-        GazeLab.saveCalibration(display, requireNotNull(fit.model))
+        GazeLab.saveCalibration(display, GazeLab.QualifiedCalibration(requireNotNull(fit.model), .012f))
         GazeLab.setEnabled(true)
         val state = AirRuntime.state.value
         val context = GazeLab.LiveContext(display, state.inputEpoch, state.actionEpoch)

@@ -134,6 +134,30 @@ class AirAccessibilityServiceDispatchTest {
         assertEquals(1,shadow.globalActionsPerformed.size)
     }
 
+    @Test fun armedMotionYieldsWhenAnEarlierQueuedPointerTapStarts() {
+        val epoch = AirRuntime.actionEpoch
+        val deadline = android.os.SystemClock.elapsedRealtime() + 300L
+        service.dispatchPointerTap(epoch, deadline)
+        service.dispatchArmedMotion(AirAction.BACK, epoch, deadline)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, shadow.gesturesDispatched.size)
+        assertTrue(service.nativeTouchInFlight)
+        assertTrue(shadow.globalActionsPerformed.isEmpty())
+        assertEquals(ActionDispatchOutcome.PLATFORM_REJECTED, AirRuntime.state.value.actionDispatchTelemetry.lastOutcome)
+    }
+
+    @Test fun armedMotionUsesTheConfiguredActionAndOriginalFreshnessBudget() {
+        val epoch = AirRuntime.actionEpoch
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        service.dispatchArmedMotion(AirAction.HOME, epoch, elapsed - 1L)
+        service.dispatchArmedMotion(AirAction.BACK, epoch, elapsed + 300L)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK), shadow.globalActionsPerformed)
+        assertEquals(1L, AirRuntime.state.value.actionDispatchTelemetry.policyDenied)
+    }
+
     @Test fun selectionSurvivesVisionRevocationButNotDisarmAndHiddenPinchClicksTheNode() {
         @Suppress("DEPRECATION")
         val node = android.view.accessibility.AccessibilityNodeInfo.obtain().apply {
@@ -147,7 +171,8 @@ class AirAccessibilityServiceDispatchTest {
         }
         val highlight = object : ScreenTargetHighlight {
             override var isVisible = false
-            override fun show(target: android.graphics.Rect): Boolean { isVisible = true; return true }
+            override fun show(target: android.graphics.Rect, revision: Long): Boolean { isVisible = true; return true }
+            override fun drawnAt(revision: Long): Long? = 0L.takeIf { isVisible }
             override fun hide() { isVisible = false }
         }
         AirAccessibilityService::class.java.getDeclaredField("screenNavigator\$delegate").apply { isAccessible = true }
@@ -221,7 +246,8 @@ class AirAccessibilityServiceDispatchTest {
             var shown: android.graphics.Rect? = null
             var drawn = true
             override val isVisible: Boolean get() = drawn && shown != null
-            override fun show(target: android.graphics.Rect): Boolean { shown = android.graphics.Rect(target); return true }
+            override fun show(target: android.graphics.Rect, revision: Long): Boolean { shown = android.graphics.Rect(target); return true }
+            override fun drawnAt(revision: Long): Long? = 0L.takeIf { isVisible }
             override fun hide() { shown = null }
         }
         AirAccessibilityService::class.java.getDeclaredField("screenNavigator\$delegate").apply { isAccessible = true }

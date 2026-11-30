@@ -8,6 +8,9 @@ import android.os.SystemClock
 internal data class ScreenSelectionEvent(val kind: String, val selectionId: Long?, val bounds: Rect?,
     val reason: String, val requestId: Long?)
 
+internal val AirAction.confirmsScreenTarget: Boolean get() =
+    this == AirAction.SELECT_ITEM || this == AirAction.ADJUST_SELECTED_UP || this == AirAction.ADJUST_SELECTED_DOWN
+
 /** Refresh nodes for every command; never click cached nodes or guess a coordinate. */
 internal class ScreenTargetNavigator(private val highlight: ScreenTargetHighlight,
     private val record: (ScreenSelectionEvent) -> Unit = {}) {
@@ -15,11 +18,20 @@ internal class ScreenTargetNavigator(private val highlight: ScreenTargetHighligh
     private var sequence = 0L
     private var selectedKey: String? = null
     private var selectedBounds: Rect? = null
-    internal class SelectionReceipt(val epoch: Long)
+    private data class SelectionReceipt(val revision: Long, val epoch: Long, val timed: Boolean)
+    private var revision = 0L
     @Volatile private var selectedReceipt: SelectionReceipt? = null
+    private enum class ScanStep { START, ADVANCE }
+    private data class ScanCycle(val context: String, val keys: List<String>, var step: Int = 0)
+    private var scanCycle: ScanCycle? = null
+    private var includeRangeTargets = false
 
     /** Camera readers capture an immutable receipt without touching any Android View. */
-    fun drawnSelection(): SelectionReceipt? = selectedReceipt?.takeIf { highlight.hasDrawn }
+    fun drawnSelection(): ScanTargetReceipt? {
+        val selected = selectedReceipt ?: return null
+        val timeNs = highlight.drawnAt(selected.revision) ?: return null
+        return ScanTargetReceipt(selected.revision, selected.epoch, timeNs, selected.timed)
+    }
     private data class Activation(val node: AccessibilityNodeInfo, val event: ScreenSelectionEvent,
         val epoch: Long, val windowId: Int, val deadline: Long)
     private var activation: Activation? = null
@@ -54,16 +66,24 @@ internal class ScreenTargetNavigator(private val highlight: ScreenTargetHighligh
         }
     }
     val hasSelection: Boolean get() = selectedKey != null
-    private fun selected(target: Target, requestId: Long?, epoch: Long) {
+    val isScanning: Boolean get() = scanCycle != null
+
+    private fun select(target: Target, requestId: Long?, epoch: Long, timed: Boolean,
+        forceDraw: Boolean = false): Boolean {
         val changed = selectedKey != target.key
         val moved = selectedBounds != target.bounds
+        val previous = selectedReceipt
+        val receipt = if (changed || moved || previous == null || previous.epoch != epoch || previous.timed != timed || forceDraw)
+            SelectionReceipt(++revision, epoch, timed) else previous
+        if (!highlight.show(target.bounds, receipt.revision)) return false
         if (changed) sequence++
         if (changed || moved || requestId != null) record(ScreenSelectionEvent(
             when { changed -> "selected"; moved -> "moved"; else -> "unchanged" },
             sequence, Rect(target.bounds), if (!changed && !moved) "navigation_boundary" else "target_retained", requestId))
         selectedKey = target.key
         selectedBounds = Rect(target.bounds)
-        if (changed || moved || selectedReceipt?.epoch != epoch) selectedReceipt = SelectionReceipt(epoch)
+        selectedReceipt = receipt
+        return true
     }
     private data class Target(val key: String, val node: AccessibilityNodeInfo, val bounds: Rect,
         val containerPath: String, val path: String, val inCollection: Boolean)
@@ -71,19 +91,42 @@ internal class ScreenTargetNavigator(private val highlight: ScreenTargetHighligh
         selectedReceipt = null
         if (selectedKey != null) record(ScreenSelectionEvent("cleared", sequence, selectedBounds, reason, requestId))
         selectedKey = null; selectedBounds = null
+        scanCycle = null
+        includeRangeTargets = false
         state.clear(); highlight.hide()
     }
     fun refresh(root: AccessibilityNodeInfo?, epoch: Long): Boolean {
         if (selectedKey == null) return false
         return update(root, null, epoch)
     }
+
+    fun startScan(root: AccessibilityNodeInfo?, epoch: Long, requestId: Long? = null): Boolean {
+        includeRangeTargets = true
+        return update(root, null, epoch, requestId, ScanStep.START)
+    }
+
+    fun advanceScan(root: AccessibilityNodeInfo?, epoch: Long): Boolean =
+        isScanning && update(root, null, epoch, scanStep = ScanStep.ADVANCE)
+
+    fun matchesScanWindow(root: AccessibilityNodeInfo?, epoch: Long): Boolean =
+        root != null && scanCycle?.context == contextKey(root, epoch)
+
+    private fun contextKey(root: AccessibilityNodeInfo, epoch: Long) = "${root.packageName}:${root.windowId}:$epoch"
+
     fun perform(root: AccessibilityNodeInfo?, action: AirAction, epoch: Long, requestId: Long? = null,
-        canActivate: () -> Boolean = { true }): Boolean {
-        if (action !in setOf(AirAction.NEXT_ITEM, AirAction.PREVIOUS_ITEM, AirAction.SELECT_ITEM)) { clear(); return false }
-        return update(root, action, epoch, requestId, canActivate)
+        includeAdjustables: Boolean = false, canActivate: () -> Boolean = { true }): Boolean {
+        if (action != AirAction.NEXT_ITEM && action != AirAction.PREVIOUS_ITEM && !action.confirmsScreenTarget) {
+            clear()
+            return false
+        }
+        if (!action.confirmsScreenTarget) {
+            scanCycle = null
+            includeRangeTargets = includeAdjustables
+        }
+        return update(root, action, epoch, requestId, canActivate = canActivate)
     }
     private fun update(root: AccessibilityNodeInfo?, action: AirAction?, epoch: Long, requestId: Long? = null,
-        canActivate: () -> Boolean = { true }): Boolean {
+        scanStep: ScanStep? = null, canActivate: () -> Boolean = { true }): Boolean {
         if (root == null) {
             if (action == AirAction.SELECT_ITEM) record(ScreenSelectionEvent("activation_rejected", selectedKey?.let { sequence },
                 selectedBounds, "no_active_window", requestId))
@@ -107,7 +150,9 @@ internal class ScreenTargetNavigator(private val highlight: ScreenTargetHighligh
                     node.className?.toString().orEmpty(), node.text, node.contentDescription)
                 val scope = "${parentScope.length}:$parentScope${ownScope.length}:$ownScope"
                 // Reserve pre-order navigation before collecting the visible subtree.
-                val targetIndex = if (node.isClickable && !bounds.isEmpty) {
+                val adjustable = includeRangeTargets && node.rangeInfo != null &&
+                    node.actionList.any { it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id }
+                val targetIndex = if ((node.isClickable || adjustable) && !bounds.isEmpty) {
                     targets.add(Target("", node, bounds, rowPath ?: "root", path, rowPath != null)); targets.lastIndex
                 } else -1
                 val ownIdentity = ScreenTargetKey.of(path, node.viewIdResourceName,
@@ -155,29 +200,56 @@ internal class ScreenTargetNavigator(private val highlight: ScreenTargetHighligh
                     targets[i] = target.copy(key = "${target.key.length}:${target.key}${container.length}:$container")
                 }
             }
-            val context = "${root.packageName}:${root.windowId}:$epoch"
+            val context = contextKey(root, epoch)
             val keys = targets.map { it.key }
+            if (scanStep != null || isScanning) {
+                val counts = keys.groupingBy { it }.eachCount()
+                val orderedKeys = keys.filter { counts[it] == 1 }
+                if (scanStep == ScanStep.START) scanCycle = ScanCycle(context, orderedKeys)
+                val cycle = checkNotNull(scanCycle)
+                if (cycle.context != context || cycle.keys != orderedKeys || orderedKeys.isEmpty()) {
+                    clear("scan_targets_changed", requestId)
+                    return false
+                }
+                if (scanStep != null) {
+                    if (scanStep == ScanStep.ADVANCE) cycle.step++
+                    if (cycle.step >= orderedKeys.size * SCAN_PASSES) {
+                        clear("scan_cycle_complete", requestId)
+                        return false
+                    }
+                    val key = orderedKeys[cycle.step % orderedKeys.size]
+                    val target = targets.single { it.key == key }
+                    state.select(key, context)
+                    if (select(target, requestId, epoch, timed = true, forceDraw = true)) return true
+                    clear("highlight_unavailable", requestId)
+                    return false
+                }
+            }
             if (action == null) {
                 // Unrelated animations/content updates are not loss of this exact target.
                 val key = state.retain(keys, context)
                 val target = targets.singleOrNull { it.key == key }
-                if (target != null && highlight.show(target.bounds)) { selected(target, requestId, epoch); true }
+                if (target != null && select(target, requestId, epoch, timed = isScanning)) true
                 else { clear("target_missing_or_changed", requestId); false }
-            } else if (action == AirAction.SELECT_ITEM) {
+            } else if (action.confirmsScreenTarget) {
                 val visible = highlight.isVisible
                 val key = state.retain(keys, context)
                 val target = targets.singleOrNull { it.key == key }
                 if (target != null && selectedBounds != target.bounds) {
                     // A new location must be drawn before it can be confirmed.
-                    if (highlight.show(target.bounds)) selected(target, null, epoch) else clear("highlight_unavailable", requestId)
+                    if (!select(target, null, epoch, timed = isScanning)) clear("highlight_unavailable", requestId)
                     record(ScreenSelectionEvent("activation_rejected", selectedKey?.let { sequence }, target.bounds,
                         "target_moved_needs_confirmation", requestId))
                     return false
                 }
                 state.confirm(keys, context)
                 val authorized = canActivate()
+                scanCycle = null
                 selectedReceipt = null
-                val accepted = if (visible && target != null && authorized) {
+                val accepted = if (!visible || target == null || !authorized) false
+                else if (action != AirAction.SELECT_ITEM) {
+                    AccessibleRange.perform(target.node, action == AirAction.ADJUST_SELECTED_UP)
+                } else if (target.node.isClickable) {
                     endActivation("superseded_by_new_activation")
                     @Suppress("DEPRECATION")
                     val copy = AccessibilityNodeInfo.obtain(target.node)
@@ -187,18 +259,20 @@ internal class ScreenTargetNavigator(private val highlight: ScreenTargetHighligh
                     try { target.node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
                     catch (_: RuntimeException) { false }
                 } else false
-                if (!accepted) releaseActivation()
-                record(ScreenSelectionEvent(if (accepted) "activation_accepted" else "activation_rejected",
-                    selectedKey?.let { sequence }, target?.bounds ?: selectedBounds,
-                    when { !authorized -> "action_authority_changed"; !visible -> "highlight_not_drawn"; target == null -> "target_missing_or_changed"
-                        accepted -> "android_click_accepted"; else -> "android_click_rejected" }, requestId))
+                if (action == AirAction.SELECT_ITEM) {
+                    if (!accepted) releaseActivation()
+                    record(ScreenSelectionEvent(if (accepted) "activation_accepted" else "activation_rejected",
+                        selectedKey?.let { sequence }, target?.bounds ?: selectedBounds,
+                        when { !authorized -> "action_authority_changed"; !visible -> "highlight_not_drawn"; target == null -> "target_missing_or_changed"
+                            accepted -> "android_click_accepted"; else -> "android_click_rejected" }, requestId))
+                }
                 selectedKey = null; selectedBounds = null
                 highlight.hide()
                 accepted
             } else {
                 val key = state.move(keys, context, action == AirAction.NEXT_ITEM)
                 val target = targets.firstOrNull { it.key == key }
-                if (target != null && highlight.show(target.bounds)) { selected(target, requestId, epoch); true }
+                if (target != null && select(target, requestId, epoch, timed = false)) true
                 else { clear("target_missing_or_changed", requestId); false }
             }
         } catch (_: RuntimeException) {
@@ -212,5 +286,9 @@ internal class ScreenTargetNavigator(private val highlight: ScreenTargetHighligh
                 runCatching { it.recycle() }
             }
         }
+    }
+
+    private companion object {
+        const val SCAN_PASSES = 2
     }
 }

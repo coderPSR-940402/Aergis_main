@@ -82,7 +82,7 @@ A gesture away.</string>
     <string name="product_motion_step2">2 · Briefly steady your hand</string>
     <string name="product_motion_step2_help">Establish a comfortable starting position after the entry pose.</string>
     <string name="product_motion_step3">3 · Move in one direction</string>
-    <string name="product_motion_step3_help">Up/down scrolls. Left/right swipes. Each movement is one command; use the entry pose again for the next.</string>
+    <string name="product_motion_step3_help">Move in the direction assigned to your action. Use the entry pose again for the next command.</string>
     <string name="product_motion_no_sensors">Uses your hand position in the camera, not phone tilt or a gyroscope.</string>
     <string name="product_motion_entry">Entry gesture</string>
     <string name="product_motion_unassigned">No gesture is assigned to Arm motion yet.</string>
@@ -111,8 +111,7 @@ A gesture away.</string>
     <string name="product_setup_required_help">Complete camera and Accessibility setup before starting device control.</string>
     <string name="product_setup_required">Finish setting up</string>
     <string name="product_select_hand">Control hand</string>
-    <string name="product_motion_direction_help">↑ Scroll up    ↓ Scroll down
-← Swipe left    → Swipe right</string>
+    <string name="product_motion_direction_help">↑ Up    ↓ Down    ← Left    → Right</string>
     <string name="product_practice_enable_pointer">Enable the pointer in Precision tools to check its live reach.</string>
     <string name="product_rehearsal_not_disarmed">Device actions are not disarmed. Disarm before rehearsing.</string>
     <string name="refined_everyday">YOUR EVERYDAY, REIMAGINED</string>
@@ -171,7 +170,7 @@ A gesture away.</string>
     <string name="product_hide_navigation_preset">Hide navigation preset</string>
     <string name="product_accessibility_recovery">If Android marks this service as restricted, open App settings and look for Allow restricted settings in the menu.</string>
     <string name="product_foreground_wait">Waiting for Android to confirm which screen is active.</string>
-    <string name="product_motion_tile">Move to scroll or swipe</string>
+    <string name="product_motion_tile">Map actions to hand movement</string>
     <string name="product_console_label">HAND CONTROL</string>
     <string name="product_mapping_label">CHANGE MAPPING</string>
     <string name="product_settings_kicker">DEVICE &amp; PREFERENCES</string>

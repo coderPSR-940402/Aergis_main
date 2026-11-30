@@ -2,6 +2,11 @@ package com.airgesture.control
 
 /** Separates pointer-originated actions from classifier-mapped system actions. */
 object GestureActionPolicy {
+    /** Contact-to-release can own a one-shot touch. Tilts never own pointer coordinates. */
+    fun supportsBinding(gesture: RegisteredGesture, action: AirAction): Boolean =
+        !gesture.isSupplemental || !action.usesPointerTouch ||
+            (gesture == RegisteredGesture.THUMB_INDEX_CONTACT && action != AirAction.POINTER_DRAG)
+
     /** The same mapped click selects the highlighted item when coordinate aiming is off. */
     fun resolve(action: AirAction, pointerControlActive: Boolean): AirAction =
         if (action == AirAction.TAP && !pointerControlActive) AirAction.SELECT_ITEM else action
@@ -23,6 +28,7 @@ object GestureActionPolicy {
     fun isClassifierActionEnabled(gesturesEnabled: Boolean, action: AirAction,
         pointerControlActive: Boolean = false, gesture: RegisteredGesture? = null): Boolean {
         if (!gesturesEnabled || action == AirAction.NONE) return false
+        if (gesture != null && !supportsBinding(gesture, action)) return false
         // Pointer aiming commonly resembles Pointing_Up. Its legacy double-tap
         // mapping must not compete with a deliberate pinch touch session.
         if (!action.usesPointerTouch) return true

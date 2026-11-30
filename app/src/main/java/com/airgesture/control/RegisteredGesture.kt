@@ -23,12 +23,17 @@ enum class RegisteredGesture(val signalName: String, val defaultAction: AirActio
     DOUBLE_GUN_LEFT("Double_Gun_Left", AirAction.NONE),
     DOUBLE_GUN_RIGHT("Double_Gun_Right", AirAction.NONE),
     DOUBLE_GUN_UP("Double_Gun_Up", AirAction.NONE),
-    DOUBLE_GUN_DOWN("Double_Gun_Down", AirAction.NONE);
+    DOUBLE_GUN_DOWN("Double_Gun_Down", AirAction.NONE),
+    THUMB_INDEX_CONTACT("Thumb_Index_Contact", AirAction.NONE),
+    PALM_TILT_LEFT("Palm_Tilt_Left", AirAction.NONE),
+    PALM_TILT_RIGHT("Palm_Tilt_Right", AirAction.NONE);
 
-    val isDirectionalGun: Boolean get() = ordinal >= DOUBLE_GUN_LEFT.ordinal
+    val isDirectionalGun: Boolean get() = ordinal in DOUBLE_GUN_LEFT.ordinal..DOUBLE_GUN_DOWN.ordinal
     val isLandmarkPose: Boolean get() = ordinal >= OK.ordinal
+    val isSupplemental: Boolean get() = ordinal >= THUMB_INDEX_CONTACT.ordinal
 
     companion object {
+        internal val supplemental = entries.filter { it.isSupplemental }
         fun fromSignal(name: String): RegisteredGesture? = entries.firstOrNull {
             it.signalName.equals(name, ignoreCase = true)
         } ?: when (name.lowercase()) {

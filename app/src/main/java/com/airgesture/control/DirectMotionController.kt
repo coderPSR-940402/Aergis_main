@@ -4,6 +4,13 @@ import com.airgesture.control.filtering.Point3D
 import kotlin.math.abs
 import kotlin.math.hypot
 
+internal enum class ArmedMotionDirection(val preferenceKey: String) {
+    LEFT("motion_direction_left"),
+    RIGHT("motion_direction_right"),
+    UP("motion_direction_up"),
+    DOWN("motion_direction_down")
+}
+
 /** Explicit one-shot clutch. Unarmed travel has no path to a command. */
 internal class DirectMotionController {
     private var owner: String? = null
@@ -22,7 +29,7 @@ internal class DirectMotionController {
     }
 
     fun process(point: Point3D?, palmScale: Float, aspect: Float, timestamp: Long,
-        ownerId: String?, actionEpoch: Long, valid: Boolean): AirAction? {
+        ownerId: String?, actionEpoch: Long, valid: Boolean): ArmedMotionDirection? {
         if (!active) return null
         if (!valid || ownerId != owner || actionEpoch != epoch || point == null ||
             !aspect.isFinite() || aspect <= 0f || !palmScale.isFinite() || palmScale < .025f ||
@@ -49,11 +56,11 @@ internal class DirectMotionController {
         val minor = minOf(abs(dx), abs(dy))
         if (major < .85f || major < minor * 1.8f || elapsed < 80L) return null
         if (major / (elapsed / 1000f) < .8f) return null
-        val action = if (abs(dx) > abs(dy)) {
-            if (dx < 0) AirAction.SWIPE_LEFT else AirAction.SWIPE_RIGHT
-        } else if (dy < 0) AirAction.SCROLL_UP else AirAction.SCROLL_DOWN
+        val direction = if (abs(dx) > abs(dy)) {
+            if (dx < 0) ArmedMotionDirection.LEFT else ArmedMotionDirection.RIGHT
+        } else if (dy < 0) ArmedMotionDirection.UP else ArmedMotionDirection.DOWN
         reset()
-        return action
+        return direction
     }
 
     fun reset() { owner = null; anchor = null; ready = false; lastAt = -1L }

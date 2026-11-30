@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="secondary_accessibility">Accessibility</string>
+    <string name="secondary_about_description">Privacy and build information</string>
+    <string name="secondary_assigned_action">Assigned action: %1$s</string>
+    <string name="secondary_pointer_controls">Pointer controls</string>
+    <string name="secondary_pointer_tuning">Calibration and feedback</string>
+    <string name="secondary_pointer_practice">Pointer practice</string>
+    <string name="secondary_practice_guides">Guides and setup</string>
+    <string name="secondary_setup_guide">Review permission and hand setup</string>
+    <string name="secondary_welcome_title">Control your phone with gestures</string>
+    <string name="secondary_permission_intro">Grant access, then enable device actions whenever you are ready.</string>
+    <string name="motion_how_to">How to use direct motion</string>
+    <string name="practice_camera_heading">Camera exercises</string>
+    <string name="practice_choose_exercise">Choose an exercise to try with device actions disabled.</string>
+    <string name="practice_camera_required">Start the camera above to begin.</string>
+</resources>

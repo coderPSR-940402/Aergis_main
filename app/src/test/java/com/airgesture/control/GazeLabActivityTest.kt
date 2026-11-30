@@ -89,7 +89,7 @@ class GazeLabActivityTest {
             AirRuntime.cameraReady = true
             val runtime = AirRuntime.state.value
             val live = GazeLab.LiveContext(display, runtime.inputEpoch, runtime.actionEpoch)
-            GazeLab.saveCalibration(display, model)
+            GazeLab.saveCalibration(display, GazeLab.QualifiedCalibration(model, .04f))
             GazeLab.setEnabled(true)
             offer(live, false)
             assertNull(ofWorker.get(GazeLab))

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mapping_thumb_index_contact">Thumb–index pinch</string>
+    <string name="mapping_palm_tilt_left">Palm tilt left</string>
+    <string name="mapping_palm_tilt_right">Palm tilt right</string>
+    <string name="pose_thumb_index_contact_help">Start open. Touch thumb to index, hold briefly, then release. Keep the middle finger away and the other fingers relaxed.</string>
+    <string name="pose_palm_tilt_left_help">Start upright with fingers relaxed. Tilt left, hold briefly, then return upright.</string>
+    <string name="pose_palm_tilt_right_help">Start upright with fingers relaxed. Tilt right, hold briefly, then return upright.</string>
+</resources>

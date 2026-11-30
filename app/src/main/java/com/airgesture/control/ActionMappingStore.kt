@@ -46,6 +46,20 @@ class ActionMappingStore(context: Context) {
         if (changed) AirRuntime.invalidatePendingActions()
     }
 
+    internal fun motionMapping(direction: ArmedMotionDirection): AirAction {
+        val stored = runCatching {
+            prefs.getString(direction.preferenceKey, defaultMotionMapping(direction).name)?.let(AirAction::valueOf)
+        }.getOrNull()
+        return stored?.takeIf { it in motionActions } ?: AirAction.NONE
+    }
+
+    internal fun setMotionMapping(direction: ArmedMotionDirection, target: AirAction) {
+        if (target !in motionActions) return
+        val changed = motionMapping(direction) != target
+        prefs.edit().putString(direction.preferenceKey, target.name).apply()
+        if (changed) AirRuntime.invalidatePendingActions()
+    }
+
     internal fun fillUnassigned(bindings: Map<RegisteredGesture, AirAction>) {
         val changes = bindings.filterKeys { mapping(it) == AirAction.NONE }
         if (changes.isEmpty()) return
@@ -87,9 +101,25 @@ class ActionMappingStore(context: Context) {
         prefs.edit().putString(KEY_HAND_PREF, preference.name).apply()
 
     private fun normalizeTarget(gesture: RegisteredGesture, target: AirAction): AirAction =
-        if (target.isUserMappable) target else gesture.defaultAction
+        if (target.isUserMappable && GestureActionPolicy.supportsBinding(gesture, target)) target else gesture.defaultAction
 
     companion object {
+        // These commands require neither a coordinate contact nor a selection confirmation.
+        internal val motionActions = listOf(
+            AirAction.NONE, AirAction.SCROLL_UP, AirAction.SCROLL_DOWN, AirAction.SWIPE_LEFT, AirAction.SWIPE_RIGHT,
+            AirAction.BACK, AirAction.HOME, AirAction.RECENTS, AirAction.NEXT_ITEM, AirAction.PREVIOUS_ITEM,
+            AirAction.NOTIFICATIONS, AirAction.QUICK_SETTINGS, AirAction.DISMISS_SHADE,
+            AirAction.VOLUME_UP, AirAction.VOLUME_DOWN, AirAction.MEDIA_PLAY_PAUSE, AirAction.MEDIA_NEXT,
+            AirAction.MEDIA_PREVIOUS, AirAction.PAUSE_CONTROL
+        )
+
+        internal fun defaultMotionMapping(direction: ArmedMotionDirection): AirAction = when (direction) {
+            ArmedMotionDirection.LEFT -> AirAction.SWIPE_LEFT
+            ArmedMotionDirection.RIGHT -> AirAction.SWIPE_RIGHT
+            ArmedMotionDirection.UP -> AirAction.SCROLL_UP
+            ArmedMotionDirection.DOWN -> AirAction.SCROLL_DOWN
+        }
+
         private const val KEY_POINTER = "pointer_enabled"
         private const val KEY_GESTURES = "gestures_enabled"
         private const val KEY_HAND_PREF = "hand_preference"
