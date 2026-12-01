@@ -274,6 +274,10 @@
     <string name="pose_four_help">Extend all four fingers with your thumb folded across your palm.</string>
     <string name="pose_shaka_help">Extend thumb and pinky; fold the three middle fingers.</string>
     <string name="pose_pinky_help">Extend only your pinky; fold the other fingers and thumb.</string>
+    <string name="pose_horns_help">Extend your index and pinky; fold the middle and ring fingers with the thumb tucked in.</string>
+    <string name="pose_four_little_folded_help">Extend thumb, index and middle; fold ring and little fingers.</string>
+    <string name="pose_three_outer_fingers_help">Fold the index finger; extend thumb, middle, ring and little fingers.</string>
+    <string name="pose_four_index_folded_help">Fold the index finger; extend thumb, middle, ring and little fingers with the thumb out.</string>
     <string name="pose_builtin_help">Hold the pose steadily, then relax your hand before repeating.</string>
     <string name="action_notifications">Open notifications</string>
     <string name="action_quick_settings">Open quick settings</string>
