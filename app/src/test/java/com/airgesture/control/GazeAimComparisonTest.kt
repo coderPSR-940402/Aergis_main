@@ -62,6 +62,8 @@ class GazeAimComparisonTest {
         comparison.observeGaze(Point(.56f, .5f), 1700L)
         comparison.observeGaze(Point(.56f, .5f), 1730L)
         comparison.observeHand(Point(.5f, .5f), 1730L, 1730L, "owned")
+        comparison.observeGaze(Point(.56f, .5f), 1760L)
+        comparison.observeHand(Point(.5f, .5f), 1760L, 1760L, "owned")
         comparison.finishTarget()
 
         val result = comparison.result()
