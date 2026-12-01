@@ -52,4 +52,26 @@ class GazeAimComparisonTest {
         assertEquals(result.samples, result.unavailableGaze)
         assertFalse(result.meanErrorPx.containsKey(GazeAimComparison.Policy.VALIDATED_RADIUS))
     }
+
+    @Test fun gazePoliciesAverageOnlySamplesWithFreshStableGaze() {
+        val comparison = GazeAimComparison(GazeDisplay(1000, 2000, 0), .04f)
+        comparison.startTarget(Point(.52f, .5f), 1000L)
+        for (time in 1020L..1600L step 30) {
+            comparison.observeHand(Point(.5f, .5f), time, time, "owned")
+        }
+        comparison.observeGaze(Point(.56f, .5f), 1700L)
+        comparison.observeGaze(Point(.56f, .5f), 1730L)
+        comparison.observeHand(Point(.5f, .5f), 1730L, 1730L, "owned")
+        comparison.finishTarget()
+
+        val result = comparison.result()
+        assertTrue(result.samples > 1)
+        assertTrue(result.unavailableGaze > 0)
+        assertEquals(result.samples, result.usableSamples.getValue(GazeAimComparison.Policy.HAND_ONLY))
+        assertEquals(result.samples, result.usableSamples.getValue(GazeAimComparison.Policy.LOWER_HAND_GAIN))
+        assertEquals(result.samples - result.unavailableGaze,
+            result.usableSamples.getValue(GazeAimComparison.Policy.INCUMBENT))
+        assertEquals(result.samples - result.unavailableGaze,
+            result.usableSamples.getValue(GazeAimComparison.Policy.VALIDATED_RADIUS))
+    }
 }

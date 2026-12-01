@@ -447,8 +447,9 @@ class GazeLabActivity : ComponentActivity() {
         val means = if (scores.samples == 0) "No steady owned hand samples."
         else GazeAimComparison.Policy.entries.joinToString("\n") { policy ->
             val error = scores.meanErrorPx[policy]
-            if (error == null) "${policy.label}  Unavailable"
-            else String.format(Locale.getDefault(), "%s  %.1f px", policy.label, error)
+            val usable = scores.usableSamples[policy] ?: 0
+            if (error == null) "${policy.label}  Unavailable (n=$usable)"
+            else String.format(Locale.getDefault(), "%s  %.1f px (n=%d)", policy.label, error, usable)
         }
         val coverage = if (session.radius == null) "Radius unavailable."
         else "${scores.outsideRadius} gaze estimates outside the radius."
