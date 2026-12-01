@@ -9,6 +9,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -55,6 +57,24 @@ class RefinedProductUiTest {
         compose.onNodeWithText("Start camera").performClick()
         compose.runOnIdle { assertEquals(1, captures); assertEquals(0, arms) }
         screenshot("stopped-command", verifyNewSurfaces = true)
+    }
+
+    @Test fun cockpitStatusIsAConcisePoliteLiveRegion() {
+        AirRuntime.running = false
+        AirRuntime.controlMode = ControlMode.READY
+        compose.setContent {
+            PreviewSurface {
+                ControlScreen(true, false, true, 5, null, {}, {}, {}, {}, {})
+            }
+        }
+
+        val status = SemanticsMatcher("polite cockpit status") { node ->
+            node.config.contains(SemanticsProperties.LiveRegion) &&
+                node.config[SemanticsProperties.LiveRegion] == LiveRegionMode.Polite &&
+                node.config.contains(SemanticsProperties.ContentDescription) &&
+                node.config[SemanticsProperties.ContentDescription].isNotEmpty()
+        }
+        compose.onNode(status, useUnmergedTree = true).assertExists()
     }
 
     @Test fun missingCameraRoutesToPermissionsWithoutStartingCapture() {
