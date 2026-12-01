@@ -3,6 +3,7 @@ package com.airgesture.control.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Assert.assertTrue
@@ -21,6 +22,9 @@ class AergisComponentsUiTest {
 
     @Test fun settingRowExposesOneActionableSwitchAndTogglesFromItsSemanticNode() {
         val checked = mutableStateOf(false)
+        val switch = SemanticsMatcher("switch role") { node ->
+            node.config.getOrNull(SemanticsProperties.Role) == Role.Switch
+        }
         compose.setContent {
             AergisTheme {
                 AergisSettingRow("Pointer", "Track fingertip", checked.value) { checked.value = it }
@@ -28,8 +32,8 @@ class AergisComponentsUiTest {
         }
 
         compose.onNodeWithText("Pointer").assertIsDisplayed()
-        compose.onAllNodes(hasRole(Role.Switch), useUnmergedTree = true).assertCountEquals(1)
-        compose.onNode(hasRole(Role.Switch), useUnmergedTree = true).performClick()
+        compose.onAllNodes(switch, useUnmergedTree = true).assertCountEquals(1)
+        compose.onNode(switch, useUnmergedTree = true).performClick()
         compose.runOnIdle { assertTrue(checked.value) }
     }
 }
