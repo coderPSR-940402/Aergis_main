@@ -204,6 +204,23 @@ class AirAccessibilityServiceDispatchTest {
         } finally { shadow.setRootInActiveWindow(null) }
     }
 
+    @Test fun ownWindowEventWithNoActiveRootFailsClosedAndDeniesGlobalActions() {
+        shadow.setRootInActiveWindow(null)
+        val ownWindow = android.view.accessibility.AccessibilityEvent.obtain(
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+            packageName = service.packageName
+            className = "android.widget.TextView"
+        }
+
+        service.onAccessibilityEvent(ownWindow)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(ForegroundSafety.UNKNOWN, AirRuntime.state.value.foregroundContext.safety)
+        service.dispatch(AirAction.BACK, expectedEpoch = AirRuntime.actionEpoch)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("Unknown foreground context must deny global actions", shadow.globalActionsPerformed.isEmpty())
+    }
+
     @Test fun pointerDisabledScrollUsesAvailableNodeWithoutInjectingATouch() {
         @Suppress("DEPRECATION")
         val node = android.view.accessibility.AccessibilityNodeInfo.obtain().apply {
