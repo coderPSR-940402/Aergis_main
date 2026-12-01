@@ -23,7 +23,8 @@ class AergisComponentsUiTest {
     @Test fun settingRowExposesOneActionableSwitchAndTogglesFromItsSemanticNode() {
         val checked = mutableStateOf(false)
         val switch = SemanticsMatcher("switch role") { node ->
-            node.config.getOrNull(SemanticsProperties.Role) == Role.Switch
+            node.config.contains(SemanticsProperties.Role) &&
+                node.config[SemanticsProperties.Role] == Role.Switch
         }
         compose.setContent {
             AergisTheme {
