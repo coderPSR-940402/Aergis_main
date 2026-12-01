@@ -101,6 +101,41 @@ class CalibrationEngineIntegrationTest {
         assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap()
     }
 
+    @Test fun palmModeDoesNotFollowVisibleFingertipOrClickWhenPalmIsLost() {
+        AirRuntime.pointerAnchor = PointerAnchor.PALM
+        withMappedBackService { shadow ->
+            AirRuntime.gesturesEnabled = false
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            val open = hand()
+            repeat(4) { publishTipImage(open, 1000L + it * 33L, 0); looper.idle() }
+            val acquired = AirRuntime.pointerSnapshot()
+            assertTrue(acquired.tracking)
+            val epoch = AirRuntime.actionEpoch
+
+            val partialPinch = open.toMutableList().apply {
+                this[0] = NormalizedLandmark.create(.5f, 1.1f, 0f)
+                this[4] = NormalizedLandmark.create(.56f, .65f, 0f)
+                this[8] = NormalizedLandmark.create(.6f, .65f, 0f)
+            }
+            publishTipImage(partialPinch, 1132L, 12)
+            looper.idle()
+            assertEquals(PointerFeedback.COASTING, AirRuntime.pointerFeedback)
+            assertFalse(AirRuntime.pointerTracking)
+            assertEquals(acquired.x, AirRuntime.pointerX, 0f)
+            assertEquals(acquired.y, AirRuntime.pointerY, 0f)
+            assertTrue(AirRuntime.actionEpoch > epoch)
+
+            val recovered = open.map { NormalizedLandmark.create(it.x() + .12f, it.y(), it.z()) }
+            publishTipImage(recovered, 1165L, 14)
+            looper.idle()
+            assertTrue(AirRuntime.pointerTracking)
+            assertTrue(acquired.x - AirRuntime.pointerX in .001f.. .0401f)
+            assertEquals(PointerInteractionPhase.IDLE, AirRuntime.pointerInteraction)
+            assertTrue(shadow.gesturesDispatched.isEmpty())
+            assertTrue(shadow.globalActionsPerformed.isEmpty())
+        }
+    }
+
     @Test fun actualArmedMotionDispatchesOneConfiguredAction() = assertConfiguredRightMotion(pointerEnabled = true)
 
     @Test fun actualArmedMotionDispatchesOneConfiguredActionWithPointerOff() =
