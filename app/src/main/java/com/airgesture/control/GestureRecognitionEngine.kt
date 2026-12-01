@@ -33,7 +33,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     private val pointerMapper = LivePointerMapper {
         calibrationStore.activeProfile(
             AirRuntime.handPreference,
-            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+            AirRuntime.pointerAnchor
         )
     }
     private val gazeAimAssist = GazeAimAssist(uncertaintyAware = true)
@@ -48,7 +49,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     private var currentPixels: RgbaFrameData? = null
     private val pointerVisibility = PointerVisibilityGrace()
     private var lastAppliedCalibration: PointerCalibrationProfile? = null
-    private var lastCalibrationContext: Pair<ControlHandPreference, Boolean>? = null
+    private var lastCalibrationContext: Triple<ControlHandPreference, Boolean, PointerAnchor>? = null
     private val interpreter = GestureInterpreter(mappings)
     // A delayed confirmed tap belongs to the frozen screen-space contact location,
     // not the cursor position on the subsequent release or reacquisition frame.
@@ -404,7 +405,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     private fun publishWithAge(result: GestureRecognizerResult, timestamp: Long,
         observedAtMs: Long, rotationDegrees: Int, ageMs: Long, inputEpoch: Long, captureElapsedNs: Long?) {
         if (closed.get()) return
-        if (inputEpoch != AirRuntime.state.value.inputEpoch) {
+        val inputState = AirRuntime.state.value
+        if (inputEpoch != inputState.inputEpoch) {
             recordFrameAdmissionRejection(FrameAdmissionPolicy.Rejection.SOURCE_CONTEXT_CHANGED, timestamp, ageMs)
             return
         }
@@ -516,6 +518,10 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 )
             }
         }
+        val anchor = inputState.pointerAnchor
+        val fingertipAim = anchor == PointerAnchor.INDEX_FINGERTIP
+        val pointerSample = if (fingertipAim || handSelection != null) anchor.position(reusablePointsList) else null
+        diagnosticTrace?.put("pointerAnchor", anchor.name)
         AergisDevLoop.recordContactGeometry(reusablePointsList, frameAspectRatio,
             if (rotationDegrees % 180 != 0) 1f else frameAspectRatio,
             timestamp, commandOwnerId, AirRuntime.actionEpoch, inputEpoch,
@@ -549,8 +555,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             AirRuntime.clearPoseEvidence()
         }
         val frameCalibration = pointerMapper.snapshot()
-        val calibrationContext = AirRuntime.handPreference to
-            (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        val calibrationContext = Triple(AirRuntime.handPreference,
+            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE, anchor)
         val mappingChanged = frameCalibration != lastAppliedCalibration || calibrationContext != lastCalibrationContext
         if (mappingChanged) {
             gazeAimAssist.reset()
@@ -599,7 +605,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             controlSafe = controlSafe,
             handSelected = handSelection != null,
             pointerEnabled = AirRuntime.pointerEnabled,
-            indexTipPresent = indexTip != null,
+            indexTipPresent = pointerSample != null,
             poseEvidence = selectedPoseEvidence
         )
         diagnosticTrace?.put("commandsAllowed", commandTracking)?.put("delegate", activeDelegate)
@@ -624,23 +630,23 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         val pointerEpoch = publicationState.actionEpoch
         // A moving palm may carry a briefly missing index tip for cursor visibility.
         // This estimate is never fed into click, gesture, drag or calibration inputs.
-        fun palmMotionOnly(): Point3D? = if (controlSafe && pointerActive && handSelection != null)
+        fun palmMotionOnly(): Point3D? = if (fingertipAim && controlSafe && pointerActive && handSelection != null)
             palmTipFallback.predict(reusablePointsList, frameAspectRatio, commandOwnerId,
                 inputEpoch, pointerEpoch, timestamp) else null
         // Only a target from this authority epoch may bridge a brief index refit.
-        val refitAnchor = pinchPointer.refitAnchor(timestamp)
+        val refitAnchor = if (fingertipAim) pinchPointer.refitAnchor(timestamp) else null
         val pointerTouchTracking = freshness.gapMs <= 350L && !mappingChanged && !ownerChanged && !filterChanged &&
             CommandTrackingEligibility.isEligible(controlSafe, handSelection != null,
-                AirRuntime.pointerEnabled, indexTip != null,
+                AirRuntime.pointerEnabled, pointerSample != null,
                 if (selectedHand != null) poseEvidenceEvaluator.evaluatePointer(reusablePointsList,
-                    frameAspectRatio, requireIndexTip = refitAnchor == null) else null)
+                    frameAspectRatio, requireIndexTip = fingertipAim && refitAnchor == null) else null)
         diagnosticTrace?.put("pointerTouchAllowed", pointerTouchTracking && AirRuntime.pointerClickingEnabled)
         // A previously acquired fingertip has its own image identity. A missing
         // palm, wrist, contact joint or handedness label cannot veto cursor motion.
         // Keep the original protected-pinch path when its required joints remain valid.
         val partialHand = handSelection == null || selectedHand == null ||
             !poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio,
-                requireIndexTip = refitAnchor == null).accepted
+                requireIndexTip = fingertipAim && refitAnchor == null).accepted
         if (pointerActive && landmarks.size <= 1 && partialHand &&
             !mappingChanged && !ownerChanged && !filterChanged) {
             val imageTip = trackVisibleFingertip()
@@ -703,7 +709,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         var scanConfirmation: ScanConfirmation? = null
         var pinchInProgress = motionWasActive
         var pointerTouchSubmitted = false
-        if (pointerActive && indexTip != null) {
+        if (pointerActive && pointerSample != null) {
             val dragMode = mappings.pointerDraggingEnabled()
             val service = AirAccessibilityService.instance
             val dragging = service?.precisionDragActive == true
@@ -714,14 +720,14 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             val depthScale = if (rotationDegrees == 90 || rotationDegrees == 270) 1f else frameAspectRatio
             val processed = interpreter.processFrame(reusablePointsList, timestamp,
                 actionsAllowed = touchAllowed, aspectRatio = frameAspectRatio, depthScale = depthScale,
-                allowIndexRefit = touchAllowed && refitAnchor != null) ?: run {
+                allowIndexRefit = touchAllowed && refitAnchor != null, anchor = anchor) ?: run {
                 handlePointerGap(observedAtMs, pointerActive, landmarks.size <= 1,
                     "NON_FINITE_OR_MISSING_TIP", PointerFeedback.INVALID_TIP,
                     palmFallback = palmMotionOnly(), sampledAtMs = timestamp, sampleAgeMs = freshness.ageMs)
                 return
             }
             AirRuntime.recordPoseEvidence(processed.poseEvidence)
-            val rawTip = reusablePointsList[INDEX_TIP]
+            val rawTip = pointerSample
             val tipUsable = rawTip.x in 0f..1f && rawTip.y in 0f..1f
             val mappedTip = pointerMapper.map(rawTip.x, rawTip.y, frameCalibration)
             val currentPoint = pointerMapper.map(processed.smoothedX, processed.smoothedY, frameCalibration)
@@ -829,7 +835,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             // Motion-only recovery follows trusted fingertip evidence, not whole-hand
             // gesture geometry. Unrelated off-screen landmarks must not erase the
             // fallback template; handlePointerGap still cancels every action channel.
-            if (trusted && handSelection != null &&
+            if (fingertipAim && trusted && handSelection != null && indexTip != null &&
                 indexTip.x().isFinite() && indexTip.y().isFinite() &&
                 indexTip.x() in 0f..1f && indexTip.y() in 0f..1f
             ) {
@@ -842,7 +848,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             }
             if (trusted) {
                 // Only a real, trusted fingertip may train the visual recovery frame.
-                if (handSelection != null && processed.poseEvidence.accepted)
+                if (fingertipAim && handSelection != null && processed.poseEvidence.accepted)
                     palmTipFallback.observe(reusablePointsList, frameAspectRatio,
                         commandOwnerId, inputEpoch, pointerEpoch, timestamp)
                 pointerVisibility.record(stabilized, observedAtMs)
@@ -903,8 +909,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             PipelineMetrics.shared.recordCursorUpdate(SystemClock.uptimeMillis())
         } else if (AirRuntime.controlMode == ControlMode.READY &&
             AirRuntime.state.value.foregroundContext.safety == ForegroundSafety.SAFE &&
-            freshness.accepted && handSelection != null && indexTip != null &&
-            reusablePointsList[INDEX_TIP].let { it.x.isFinite() && it.y.isFinite() && it.x in 0f..1f && it.y in 0f..1f }) {
+            freshness.accepted && handSelection != null && pointerSample != null &&
+            pointerSample.let { it.x.isFinite() && it.y.isFinite() && it.x in 0f..1f && it.y in 0f..1f }) {
             // Read-only calibration uses the bounded tracking stream, independent of
             // pointer/action switches and the stricter command age. READY never grants pointer or action
             // authority; retain hand ownership so a stable preview can be acquired.
@@ -914,9 +920,10 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             pointerVisibility.reset()
             lastPointerAt = 0L
             lastPointerObservedAt = 0L
-            val rawTip = reusablePointsList[INDEX_TIP]
+            val rawTip = pointerSample
             AirRuntime.setRawPointerState(rawTip.x, rawTip.y, true)
-            if (actionsFresh && poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio).accepted) {
+            if (actionsFresh && poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio,
+                    requireIndexTip = fingertipAim).accepted) {
                 val validator = com.airgesture.control.filtering.KinematicValidator()
                 val depthScale = if (rotationDegrees % 180 != 0) 1f else frameAspectRatio
                 AirRuntime.setCalibrationGesture(CalibrationGestureFrame(timestamp, AirRuntime.actionEpoch,
@@ -1000,6 +1007,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             val reason = when {
                 !pointerActive -> "POINTER_SAFETY_OR_DISABLED"
                 landmarks.isEmpty() -> "RAW_LANDMARK_DROPOUT"
+                !fingertipAim && handSelection != null -> "PALM_UNAVAILABLE"
                 selectedHand != null -> "MISSING_TIP"
                 else -> "HAND_SELECTION_REJECTED"
             }
@@ -1018,7 +1026,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         // MediaPipe None category may supply release evidence (missing categories score 0).
         val retainClassifierReadiness = actionsFresh && !mappingChanged && !ownerChanged && !filterChanged &&
             CommandTrackingEligibility.canRetainReadiness(controlSafe, handSelection != null,
-                AirRuntime.pointerEnabled, indexTip != null, selectedPoseEvidence)
+                AirRuntime.pointerEnabled, pointerSample != null, selectedPoseEvidence)
         val confirmedPose = staticConfirmation.accept(registeredGesture?.name ?: gestureName.takeUnless { it == "None" },
             commandOwnerId, pointerEpoch, timestamp,
             commandTracking && !pinchInProgress && supplemental == null && gestureScore.isFinite() &&
@@ -1117,6 +1125,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
 
     /** Retention changes cursor visibility only. Missing evidence immediately cancels all actions. */
     private fun trackVisibleFingertip(): FingertipPatchTracker.Point? {
+        if (AirRuntime.pointerAnchor != PointerAnchor.INDEX_FINGERTIP) return null
         val pixels = currentPixels ?: return null
         if (patchEpoch != AirRuntime.actionEpoch) return null
         return fingertipPatch.track(pixels.width, pixels.height) { x, y -> luminance(pixels, x, y) }
@@ -1130,7 +1139,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         AirRuntime.setCalibrationGesture(null)
         AirAccessibilityService.instance?.revokeScanHand()
         val pixels = currentPixels
-        val fallback = if (reason in IMAGE_TRACKING_GAPS && pointerActive && coastAllowed &&
+        val fallback = if (AirRuntime.pointerAnchor == PointerAnchor.INDEX_FINGERTIP && reason in IMAGE_TRACKING_GAPS && pointerActive && coastAllowed &&
             pixels != null && patchEpoch == AirRuntime.actionEpoch)
             trackedFingertip ?: trackVisibleFingertip() else null
         if (fallback == null) fingertipPatch.reset()

@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private var gesturesEnabled by mutableStateOf(true)
     private var pointerDraggingEnabled by mutableStateOf(false)
     private var pointerClickingEnabled by mutableStateOf(true)
+    private var pointerAnchor by mutableStateOf(PointerAnchor.INDEX_FINGERTIP)
     private var handPreference by mutableStateOf(ControlHandPreference.EITHER)
     private var sessionStartError by mutableStateOf<String?>(null)
     private var accessibilityEnabled by mutableStateOf(false)
@@ -197,6 +198,8 @@ class MainActivity : ComponentActivity() {
         pointerClickingEnabled = mappings.pointerClickingEnabled()
         pointerDraggingEnabled = mappings.pointerDraggingEnabled()
         AirRuntime.pointerClickingEnabled = pointerClickingEnabled
+        pointerAnchor = mappings.pointerAnchor()
+        AirRuntime.pointerAnchor = pointerAnchor
         handPreference = mappings.handPreference()
         refreshCalibrationSettings()
         AirRuntime.handPreference = handPreference
@@ -247,16 +250,16 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshCalibrationSettings() {
         val store = PointerCalibrationStore(this)
-        calibrationEnabled = store.enabled(handPreference, isLandscape())
-        calibrationDraft = if (store.hasValidProfile(handPreference, isLandscape())) {
-            store.profile(handPreference, isLandscape())
+        calibrationEnabled = store.enabled(handPreference, isLandscape(), pointerAnchor)
+        calibrationDraft = if (store.hasValidProfile(handPreference, isLandscape(), pointerAnchor)) {
+            store.profile(handPreference, isLandscape(), pointerAnchor)
         } else {
             PointerCalibrationProfile.COMFORTABLE_REACH
         }
     }
 
     private fun applyCalibration(profile: PointerCalibrationProfile): Boolean {
-        if (PointerCalibrationStore(this).save(profile, handPreference, isLandscape())) {
+        if (PointerCalibrationStore(this).save(profile, handPreference, isLandscape(), pointerAnchor)) {
             calibrationDraft = profile
             calibrationEnabled = true
             calibrationMessage = getString(R.string.calibration_enabled)
@@ -314,14 +317,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun disableCalibration() {
-        PointerCalibrationStore(this).setEnabled(false, handPreference, isLandscape())
+        PointerCalibrationStore(this).setEnabled(false, handPreference, isLandscape(), pointerAnchor)
         calibrationEnabled = false
         calibrationMessage = getString(R.string.calibration_disabled)
     }
 
     private fun resetCalibration() {
         touchFreeCalibration.stop()
-        PointerCalibrationStore(this).reset(handPreference, isLandscape())
+        PointerCalibrationStore(this).reset(handPreference, isLandscape(), pointerAnchor)
         calibrationDraft = PointerCalibrationProfile.COMFORTABLE_REACH
         calibrationSession.reset()
         calibrationState = calibrationSession.state()
@@ -704,6 +707,25 @@ class MainActivity : ComponentActivity() {
                     AirRuntime.pointerEnabled = it
                     AirAccessibilityService.instance?.updatePointer(AirRuntime.pointerX, AirRuntime.pointerY, it && AirRuntime.pointerTracking)
                 }
+                HorizontalProductDivider()
+                Text(stringResource(R.string.pointer_anchor_title), style = MaterialTheme.typography.titleSmall)
+                AergisSegmentedTabs(
+                    listOf(stringResource(R.string.pointer_anchor_fingertip), stringResource(R.string.pointer_anchor_palm)),
+                    pointerAnchor.ordinal,
+                    { index ->
+                        val selected = PointerAnchor.entries[index]
+                        if (selected != pointerAnchor) {
+                            ActionMappingStore(this@MainActivity).setPointerAnchor(selected)
+                            pointerAnchor = selected
+                            refreshCalibrationSettings()
+                            AirAccessibilityService.instance?.let { service ->
+                                service.cancelPointerTouch()
+                                service.updatePointer(0f, 0f, false)
+                            }
+                        }
+                    }
+                )
+                Text(stringResource(R.string.pointer_anchor_help), color = AergisColors.Muted)
                 HorizontalProductDivider()
                 AergisSettingRow(stringResource(R.string.pointer_clicking), stringResource(R.string.pointer_clicking_help), pointerClickingEnabled) {
                     pointerClickingEnabled = it

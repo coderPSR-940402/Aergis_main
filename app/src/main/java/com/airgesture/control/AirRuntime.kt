@@ -53,6 +53,7 @@ data class AirRuntimeState(
     val controlMode: ControlMode = ControlMode.OFF,
     val foregroundContext: ForegroundContextState = ForegroundContextState(),
     val handPreference: ControlHandPreference = ControlHandPreference.EITHER,
+    val pointerAnchor: PointerAnchor = PointerAnchor.INDEX_FINGERTIP,
     val visionReady: Boolean = false,
     val visionError: String? = null,
     val handsDetected: Int = 0,
@@ -193,6 +194,17 @@ object AirRuntime {
             else it.copy(foregroundContext = context).advanceAuthority()
         }
     }
+
+    var pointerAnchor: PointerAnchor
+        get() = state.value.pointerAnchor
+        set(value) = _state.update {
+            if (it.pointerAnchor == value) it else it.copy(
+                pointerAnchor = value,
+                pointer = it.pointer.copy(tracking = false),
+                rawPointer = it.rawPointer.copy(tracking = false),
+                calibrationGesture = null
+            ).advanceAuthority()
+        }
 
     var handPreference: ControlHandPreference
         get() = state.value.handPreference

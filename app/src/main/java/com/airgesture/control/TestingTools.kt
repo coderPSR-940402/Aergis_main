@@ -87,12 +87,12 @@ internal object TestingTools {
             @Suppress("DEPRECATION")
             val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
             val landscape = app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            val calibration = PointerCalibrationStore(app).activeProfile(runtime.handPreference, landscape)
+            val calibration = PointerCalibrationStore(app).activeProfile(runtime.handPreference, landscape, runtime.pointerAnchor)
             val metadata = JSONObject().put("schema", 1).put("startedAtMs", startedAt)
                 .put("startedAt", SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(now)))
                 .put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("historicalSource", "92eb773ab516df8955f987b874c6041b4d6e8cb2")
                 .put("testSegment", state.value.segment.name).put("filterMode", state.value.filterMode.name).put("appVersion", version).put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
-                .put("android", Build.VERSION.RELEASE).put("handPreference", runtime.handPreference.name)
+                .put("android", Build.VERSION.RELEASE).put("handPreference", runtime.handPreference.name).put("pointerAnchor", runtime.pointerAnchor.name)
                 .put("orientation", if (landscape) "landscape" else "portrait")
                 .put("calibration", calibration?.let(PointerCalibrationProfileCodec::encode) ?: "Default linear mapping")
                 .put("model", "MediaPipe gesture_recognizer float16/1")
@@ -144,7 +144,7 @@ internal object TestingTools {
                         trace?.optInt("selectedHandIndex", -1)?.takeIf { it >= 0 },
                         imageError ?: mirrorDetail(trace), timestamp,
                         PointerCalibrationStore(context).activeProfile(AirRuntime.handPreference,
-                            context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE),
+                            context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE, AirRuntime.pointerAnchor),
                         pipelineAgeMs,
                         trace?.optJSONObject("timing")?.optString("timeSource") == FrameTimeSource.CAMERA_ELAPSED_REALTIME.name)
                 }

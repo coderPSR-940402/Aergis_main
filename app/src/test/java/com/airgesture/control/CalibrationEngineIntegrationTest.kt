@@ -27,6 +27,7 @@ class CalibrationEngineIntegrationTest {
         store = PointerCalibrationStore(context)
         TestingTools.setFilterMode(PointerFilterMode.CURRENT)
         AirRuntime.pointerEnabled = true
+        AirRuntime.pointerAnchor = PointerAnchor.INDEX_FINGERTIP
         AirRuntime.pointerClickingEnabled = true
         AirRuntime.gesturesEnabled = false
         AirRuntime.handPreference = ControlHandPreference.EITHER
@@ -41,6 +42,7 @@ class CalibrationEngineIntegrationTest {
         TestingTools.setFilterMode(PointerFilterMode.CURRENT)
         AirRuntime.controlMode = ControlMode.OFF
         AirRuntime.pointerEnabled = true
+        AirRuntime.pointerAnchor = PointerAnchor.INDEX_FINGERTIP
         AirRuntime.pointerClickingEnabled = true
         AirRuntime.gesturesEnabled = true
         AirRuntime.setForegroundContext(ForegroundContextState())
@@ -57,6 +59,46 @@ class CalibrationEngineIntegrationTest {
         publish(hand(), 1066L)
         assertTrue(AirRuntime.pointerY < 0.8f)
         assertTrue(AirRuntime.pointerTracking)
+    }
+
+    @Test fun palmModeIgnoresIndexMotionAndUsesIndependentReachCalibration() {
+        val selected = ActionMappingStore(RuntimeEnvironment.getApplication())
+        assertEquals(PointerAnchor.INDEX_FINGERTIP, selected.pointerAnchor())
+        try {
+            selected.setPointerAnchor(PointerAnchor.PALM)
+            assertEquals(PointerAnchor.PALM, ActionMappingStore(RuntimeEnvironment.getApplication()).pointerAnchor())
+            val stationary = hand()
+            repeat(4) { publish(stationary, 1000L + it * 100L) }
+            val first = AirRuntime.pointerSnapshot()
+            assertTrue(first.tracking)
+            val curled = stationary.toMutableList().apply { this[8] = NormalizedLandmark.create(.44f, .58f, 0f) }
+            repeat(4) { publish(curled, 1400L + it * 100L) }
+            assertEquals(first, AirRuntime.pointerSnapshot())
+            val translated = curled.map { NormalizedLandmark.create(it.x() + .04f, it.y(), it.z()) }
+            repeat(4) { publish(translated, 1800L + it * 100L) }
+            assertTrue(AirRuntime.pointerX < first.x - .01f)
+
+            val calibrated = PointerCalibrationProfile(top = .10f, bottom = .45f)
+            assertTrue(store.save(calibrated, anchor = PointerAnchor.PALM))
+            assertFalse(store.hasValidProfile())
+            assertEquals(calibrated, store.profile(anchor = PointerAnchor.PALM))
+            AirRuntime.controlMode = ControlMode.READY
+            publish(stationary, 2200L)
+            assertEquals(.5f, requireNotNull(AirRuntime.state.value.calibrationGesture).y, .0001f)
+            val oldEpoch = AirRuntime.actionEpoch
+            selected.setPointerAnchor(PointerAnchor.INDEX_FINGERTIP)
+            assertTrue(AirRuntime.actionEpoch > oldEpoch)
+            assertNull(AirRuntime.state.value.calibrationGesture)
+            publish(stationary, 2300L)
+            assertEquals(.65f, requireNotNull(AirRuntime.state.value.calibrationGesture).y, .0001f)
+        } finally {
+            selected.setPointerAnchor(PointerAnchor.INDEX_FINGERTIP)
+        }
+    }
+
+    @Test fun palmModeCanDragWithTheExistingThumbMiddlePinch() {
+        AirRuntime.pointerAnchor = PointerAnchor.PALM
+        assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap()
     }
 
     @Test fun actualArmedMotionDispatchesOneConfiguredAction() = assertConfiguredRightMotion(pointerEnabled = true)
@@ -1531,7 +1573,10 @@ class CalibrationEngineIntegrationTest {
         method.invoke(engine, result, timestamp, timestamp + delayMs, rotationDegrees)
     }
 
-    @Test fun actualHeldPinchPicksUpMovesAndDropsWithoutExtraTap() {
+    @Test fun actualHeldPinchPicksUpMovesAndDropsWithoutExtraTap() =
+        assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap()
+
+    private fun assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap() {
         AirRuntime.resetActionDispatchTelemetry()
         val context = RuntimeEnvironment.getApplication() as Context
         val prefs = context.getSharedPreferences("aergis_mappings", Context.MODE_PRIVATE)

@@ -73,6 +73,7 @@ class GestureCaptureService : Service(), LifecycleOwner {
         AirRuntime.controlMode = ControlMode.READY
         val mappings = ActionMappingStore(this)
         AirRuntime.pointerEnabled = mappings.pointerEnabled()
+        AirRuntime.pointerAnchor = mappings.pointerAnchor()
         AirRuntime.gesturesEnabled = mappings.gesturesEnabled()
         AirRuntime.pointerClickingEnabled = mappings.pointerClickingEnabled()
         AergisDevLoop.start(this)

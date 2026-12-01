@@ -400,7 +400,7 @@ class GazeLabActivity : ComponentActivity() {
         }
         val store = PointerCalibrationStore(this)
         val profile = store.activeProfile(runtime.handPreference,
-            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE, runtime.pointerAnchor)
         comparison = ComparisonSession(display, model, live?.radius ?: empiricalRadius,
             runtime.actionEpoch, runtime.inputEpoch, LivePointerMapper { profile })
         comparisonResult = null
