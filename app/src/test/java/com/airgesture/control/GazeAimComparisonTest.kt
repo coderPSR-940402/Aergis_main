@@ -56,7 +56,7 @@ class GazeAimComparisonTest {
     @Test fun gazePoliciesAverageOnlySamplesWithFreshStableGaze() {
         val comparison = GazeAimComparison(GazeDisplay(1000, 2000, 0), .04f)
         comparison.startTarget(Point(.52f, .5f), 1000L)
-        for (time in 1020L..1600L step 30) {
+        for (time in 1020L..1690L step 30) {
             comparison.observeHand(Point(.5f, .5f), time, time, "owned")
         }
         comparison.observeGaze(Point(.56f, .5f), 1700L)
