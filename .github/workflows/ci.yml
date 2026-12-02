@@ -60,6 +60,14 @@ jobs:
         with:
           cache-provider: basic
 
+      # Robolectric resolves these SDKs outside Gradle's dependency cache.
+      - name: Cache Robolectric Android runtimes
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-sdks-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-sdks-${{ runner.os }}-
+
       - name: Test recording analysis, APK verification and preview signing identity
         run: python3 -m unittest discover -s tools -p 'test_*.py'
 

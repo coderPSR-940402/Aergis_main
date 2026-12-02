@@ -92,7 +92,7 @@ A gesture away.</string>
     <string name="product_motion_next">Next step</string>
     <string name="product_motion_walkthrough_note">Instruction only. Device actions remain disarmed; no recognition result is simulated.</string>
     <string name="product_pointer_explainer">Pointer tools are optional. Use thumb-to-middle contact for clicking; pointer clicking and classifier gestures have independent switches.</string>
-    <string name="product_practice_help">Move your finger to the edges of your comfortable reach and watch the marker. Device actions stay disarmed.</string>
+    <string name="product_practice_help">Move your tracking point to the edges of your comfortable reach and watch the marker. Device actions stay disarmed.</string>
     <string name="product_calibration_optional">Pointer reach only. Gesture navigation does not require calibration.</string>
     <string name="product_profile_context">Hand and orientation: %1$s · %2$s</string>
     <string name="product_disarmed_help">Device actions are disarmed for this screen. Returning to Control never arms automatically.</string>

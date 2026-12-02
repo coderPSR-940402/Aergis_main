@@ -60,7 +60,8 @@ class GestureInterpreter(
     }
 
     fun processFrame(landmarks: List<Point3D>, timestampMs: Long, actionsAllowed: Boolean = true,
-        aspectRatio: Float = 1f, depthScale: Float = aspectRatio, allowIndexRefit: Boolean = false): ProcessedGestureResult? {
+        aspectRatio: Float = 1f, depthScale: Float = aspectRatio, allowIndexRefit: Boolean = false,
+        anchor: PointerAnchor = PointerAnchor.INDEX_FINGERTIP): ProcessedGestureResult? {
         if (landmarks.size <= KinematicValidator.INDEX_TIP) {
             resetActions()
             return null
@@ -72,11 +73,14 @@ class GestureInterpreter(
                 (timestampMs <= previousEvidence || timestampMs - previousEvidence > 350L)))
             resetActions()
         lastEvidenceAt = timestampMs
-        val poseEvidence = poseEvidenceEvaluator.evaluatePointer(landmarks, aspectRatio, requireIndexTip = !allowIndexRefit)
-        val rawIndexTip = landmarks[KinematicValidator.INDEX_TIP]
-        val tipInFrame = rawIndexTip.x in 0f..1f && rawIndexTip.y in 0f..1f
-        val refitting = allowIndexRefit && !tipInFrame
-        // Position authority is exactly landmark 8; anatomy belongs to the action channel.
+        val poseEvidence = poseEvidenceEvaluator.evaluatePointer(landmarks, aspectRatio, requireIndexTip = anchor == PointerAnchor.INDEX_FINGERTIP && !allowIndexRefit)
+        val position = anchor.position(landmarks) ?: run {
+            resetActions()
+            return null
+        }
+        val tipInFrame = position.x in 0f..1f && position.y in 0f..1f
+        val refitting = anchor == PointerAnchor.INDEX_FINGERTIP && allowIndexRefit && !tipInFrame
+        // The selected anchor drives motion; contact still has an independent geometry check.
         // Finite off-frame refits are invalid measurements too. Reject them before
         // either filter learns a bad position/velocity and moves the next valid tip.
         if (!tipInFrame && (!refitting || lastStablePointer == null)) {
@@ -84,7 +88,7 @@ class GestureInterpreter(
             return null
         }
         val stabilized = if (refitting && lastStablePointer != null) lastStablePointer!! else {
-            val smoothedPoint = smoother.filter(rawIndexTip.x, rawIndexTip.y, timestampMs)
+            val smoothedPoint = smoother.filter(position.x, position.y, timestampMs)
             pointerFilter.filter(smoothedPoint.x, smoothedPoint.y, timestampMs).also { lastStablePointer = it }
         }
         val dNorm = validator.calculateNormalizedFingerDistance(landmarks, aspectRatio).coerceIn(0f, 1.5f)
@@ -115,7 +119,7 @@ class GestureInterpreter(
         val swipeState = if (approaching) {
             swipeEngine.reset()
             SwipeDirection.NONE
-        } else swipeEngine.processFrame(Point3D(stabilized.x, stabilized.y, rawIndexTip.z), timestampMs)
+        } else swipeEngine.processFrame(Point3D(stabilized.x, stabilized.y, position.z), timestampMs)
         return ProcessedGestureResult(stabilized.x, stabilized.y, clickState, swipeState, dNorm,
             poseEvidence, approaching, pressed)
     }

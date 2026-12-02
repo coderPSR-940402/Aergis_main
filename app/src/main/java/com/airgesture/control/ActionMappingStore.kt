@@ -93,6 +93,16 @@ class ActionMappingStore(context: Context) {
         if (changed) AirRuntime.invalidatePendingActions()
     }
 
+    fun pointerAnchor(): PointerAnchor = runCatching {
+        val value = prefs.getString("pointer_anchor", null)
+        PointerAnchor.entries.firstOrNull { it.name == value } ?: PointerAnchor.INDEX_FINGERTIP
+    }.getOrDefault(PointerAnchor.INDEX_FINGERTIP)
+
+    fun setPointerAnchor(anchor: PointerAnchor) {
+        prefs.edit().putString("pointer_anchor", anchor.name).apply()
+        AirRuntime.pointerAnchor = anchor
+    }
+
     fun handPreference(): ControlHandPreference = runCatching {
         ControlHandPreference.valueOf(prefs.getString(KEY_HAND_PREF, ControlHandPreference.EITHER.name) ?: ControlHandPreference.EITHER.name)
     }.getOrDefault(ControlHandPreference.EITHER)

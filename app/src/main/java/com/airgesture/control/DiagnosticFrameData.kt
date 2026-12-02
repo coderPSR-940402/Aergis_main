@@ -45,7 +45,7 @@ internal object DiagnosticFrameData {
                 .put("fingertipRatio", number(it.fingertipToPalmRatio))
         }
         val calibration = PointerCalibrationStore(context).activeProfile(state.handPreference,
-            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+            context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE, state.pointerAnchor)
         val vision = state.visionTelemetry
         val actions = state.actionDispatchTelemetry
         return (trace ?: JSONObject()).put("timestampMs", timestamp).put("cameraTimestampNs", image.timestampNs)
@@ -55,7 +55,7 @@ internal object DiagnosticFrameData {
             .put("hands", hands).put("reason", when { error != null -> "INFERENCE_ERROR"; result == null -> "MODEL_WAIT"; else -> state.pointerFeedback.name })
             .put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("filterMode", TestingTools.state.value.filterMode.name).put("testSegment", TestingTools.state.value.segment.name)
             .put("error", error ?: JSONObject.NULL).put("pointer", pointer(state.pointer)).put("rawUprightTip", pointer(state.rawPointer))
-            .put("handPreference", state.handPreference.name).put("controlMode", state.controlMode.name)
+            .put("pointerAnchor", state.pointerAnchor.name).put("handPreference", state.handPreference.name).put("controlMode", state.controlMode.name)
             .put("pointerEnabled", state.pointerEnabled).put("gesturesEnabled", state.gesturesEnabled).put("pointerClickingEnabled", state.pointerClickingEnabled)
             .put("foregroundSafety", state.foregroundContext.safety.name).put("safetyReason", state.foregroundContext.reason)
             .put("pose", pose ?: JSONObject.NULL).put("actionEpoch", state.actionEpoch)

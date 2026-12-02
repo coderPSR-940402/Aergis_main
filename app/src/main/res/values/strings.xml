@@ -45,6 +45,10 @@
     <string name="diagnostics_rejected">rejected</string>
     <string name="diagnostics_dispatch_counts">Dispatch outcomes: %1$d completed • %2$d cancelled • %3$d rejected • %4$d policy-denied • %5$d submitted • %6$d unavailable • %7$d failed</string>
     <string name="diagnostics_privacy_note">This summary shows counts and reasons. If you start a recording in Testing Tools, Aergis saves sampled camera images, hand landmarks, and gesture and action data on this device. Saving or sharing an export creates a copy outside Aergis.</string>
+    <string name="pointer_anchor_title">Pointer tracking point</string>
+    <string name="pointer_anchor_fingertip">Index fingertip</string>
+    <string name="pointer_anchor_palm">Palm</string>
+    <string name="pointer_anchor_help">Palm mode aims from the base of your middle finger. Each tracking point has its own reach calibration.</string>
     <string name="pointer_mode">Pointer mode</string>
     <string name="pointer_mode_description">Enable pointer tracking</string>
     <string name="gesture_actions">Gesture Commands</string>
@@ -103,12 +107,12 @@
     <string name="calibration_bottom_bound">Bottom reach: %1$.2f</string>
     <string name="calibration_curve_x">Horizontal response: %1$.2f</string>
     <string name="calibration_curve_y">Vertical response: %1$.2f</string>
-    <string name="pointer_feedback_tracking">Live fingertip tracking</string>
+    <string name="pointer_feedback_tracking">Live pointer tracking</string>
     <string name="pointer_feedback_coasting">Brief detection loss — holding cursor; actions paused</string>
-    <string name="pointer_feedback_no_hand">Tracking lost — camera returned no usable fingertip</string>
+    <string name="pointer_feedback_no_hand">Tracking lost — camera returned no usable tracking point</string>
     <string name="pointer_feedback_disabled">Pointer paused by mode or foreground screen</string>
     <string name="pointer_feedback_ambiguous">Tracking ambiguous — choose Left or Right hand</string>
-    <string name="pointer_feedback_invalid_tip">Tracking lost — invalid fingertip measurement</string>
+    <string name="pointer_feedback_invalid_tip">Tracking lost — invalid pointer measurement</string>
     <string name="pointer_feedback_vision_rejected">Tracking paused — delayed or invalid camera result</string>
     <string name="testing_title">Testing tools</string>
     <string name="testing_description">See the camera and hand landmarks. Recording saves frame data and camera snapshots locally (2 fps, not video). Stop creates a PDF and detailed ZIP. Limit: 10 minutes.</string>
@@ -162,7 +166,7 @@
     <string name="ui_pointer_paused">Pointer paused</string>
     <string name="ui_pointer_paused_description">Pointer mode or the current screen is pausing the cursor.</string>
     <string name="ui_tracking_live">Live tracking</string>
-    <string name="ui_tracking_description">Your fingertip is driving the pointer.</string>
+    <string name="ui_tracking_description">Your hand is driving the pointer.</string>
     <string name="ui_waiting_for_hand">Waiting for a usable hand</string>
     <string name="ui_searching_description">Keep your hand in camera view. Check Tracking for details.</string>
     <string name="ui_actions_armed">Controls active</string>
