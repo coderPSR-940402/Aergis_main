@@ -15,7 +15,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.airgesture.control.R
@@ -35,6 +38,8 @@ internal fun ControlCommandCenter(
         ProductActionState.PAUSED -> AergisColors.Caution
         else -> AergisColors.Yellow
     }
+    val statusText = stringResource(statusLabel)
+    val statusAnnouncement = "$statusText. $description"
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("control-cockpit"),
         color = AergisColors.Surface, shape = AergisShapes.Stage,
@@ -45,7 +50,10 @@ internal fun ControlCommandCenter(
                 Box(Modifier.size(44.dp).background(AergisColors.Stage, AergisShapes.Control), contentAlignment = Alignment.Center) {
                     AergisIcon(AergisGlyph.CONTROL, Modifier.size(22.dp), signal)
                 }
-                Text(stringResource(statusLabel), Modifier.weight(1f),
+                Text(statusText, Modifier.weight(1f).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = statusAnnouncement
+                },
                     style = MaterialTheme.typography.headlineSmall, color = AergisColors.Text)
             }
             Text(description, color = AergisColors.Muted, style = MaterialTheme.typography.bodyMedium)

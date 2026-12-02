@@ -447,16 +447,22 @@ class GazeLabActivity : ComponentActivity() {
         val means = if (scores.samples == 0) "No steady owned hand samples."
         else GazeAimComparison.Policy.entries.joinToString("\n") { policy ->
             val error = scores.meanErrorPx[policy]
-            if (error == null) "${policy.label}  Unavailable"
-            else String.format(Locale.getDefault(), "%s  %.1f px", policy.label, error)
+            val usable = scores.usableSamples[policy] ?: 0
+            if (error == null) "${policy.label}  Unavailable (n=$usable)"
+            else String.format(Locale.getDefault(), "%s  %.1f px (n=%d)", policy.label, error, usable)
         }
         val coverage = if (session.radius == null) "Radius unavailable."
         else "${scores.outsideRadius} gaze estimates outside the radius."
+        val health = GazeLab.pipelineHealthSnapshot()
+        val pipeline = "Pipeline: ${health.admitted}/${health.offered} admitted, " +
+            "${health.cadenceDropped} cadence-dropped, ${health.busyDropped} busy-dropped, " +
+            "${health.lateResults} late, ${health.modelFailures} model failures, " +
+            "${health.unusableResults} unusable, ${health.published} published."
         comparisonResult = "Mean target error\n$means\n\n${scores.samples} steady hand samples from " +
             "${scores.targets - scores.unavailableHandTargets}/${scores.targets} targets. " +
             "${scores.unavailableGaze} samples without fresh, stable gaze. " +
             "${scores.modeledEyeFrames}/${scores.eyeFrames} eye frames produced a model estimate. Gaze direction toward ${scores.toward}, " +
-            "away ${scores.away}, neutral ${scores.neutral}. $coverage"
+            "away ${scores.away}, neutral ${scores.neutral}. $coverage\n$pipeline"
         endComparison("Comparison complete. Each policy used the same hand path and gaze samples.")
     }
 

@@ -69,4 +69,17 @@ class GazeCalibrationTest {
         assertNull(fit.model!!.estimate(eyes, posture.copy(scale = .27)))
         assertNull(fit.model!!.estimate(eyes, null))
     }
+
+    @Test fun dispersedOrInvalidCalibrationPosturesAreRejected() {
+        val points = listOf(.1, .5, .9)
+        val reference = GazeCalibration.Posture(.20, .01, .02, .03)
+        val dispersed = points.flatMap { x -> points.map { y ->
+            val posture = if (x == .9 && y == .9) reference.copy(yaw = .10) else reference
+            GazeCalibration.Sample(doubleArrayOf(x, y, .5, .5), x, y, posture)
+        } }
+        assertFalse(GazeCalibration().fit(dispersed))
+
+        val invalid = dispersed.map { it.copy(posture = reference.copy(scale = Double.NaN)) }
+        assertFalse(GazeCalibration().fit(invalid))
+    }
 }
