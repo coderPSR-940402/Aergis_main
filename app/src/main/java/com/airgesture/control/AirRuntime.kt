@@ -65,6 +65,7 @@ data class AirRuntimeState(
     /** Raw normalized vision coordinates, before screen mapping or calibration. */
     val rawPointer: PointerSnapshot = PointerSnapshot(0f, 0f, false),
     val calibrationGesture: CalibrationGestureFrame? = null,
+    internal val rawPointerExpiresAtMs: Long = 0L,
     val visionTelemetry: VisionTelemetry = VisionTelemetry(),
     val actionDispatchTelemetry: ActionDispatchTelemetry = ActionDispatchTelemetry(),
     val actionFeedback: ActionFeedback? = null,
@@ -137,6 +138,10 @@ object AirRuntime {
         actionEpoch = actionEpoch + 1L,
         selectionEpoch = selectionEpoch + if (clearSelection) 1L else 0L,
         inputEpoch = inputEpoch + if (invalidateFrames) 1L else 0L,
+        // Ownership can change even when the camera source remains valid.
+        rawPointer = if (rawPointer.tracking) rawPointer.copy(tracking = false) else rawPointer,
+        rawPointerExpiresAtMs = 0L,
+        calibrationGesture = null,
         inputEpochStartedElapsedNs = if (invalidateFrames) SystemClock.elapsedRealtimeNanos()
             else inputEpochStartedElapsedNs
     )
@@ -200,9 +205,7 @@ object AirRuntime {
         set(value) = _state.update {
             if (it.pointerAnchor == value) it else it.copy(
                 pointerAnchor = value,
-                pointer = it.pointer.copy(tracking = false),
-                rawPointer = it.rawPointer.copy(tracking = false),
-                calibrationGesture = null
+                pointer = it.pointer.copy(tracking = false)
             ).advanceAuthority()
         }
 
@@ -272,10 +275,15 @@ object AirRuntime {
     }
 
     fun setRawPointerState(x: Float, y: Float, tracking: Boolean) {
-        val safeX = x.coerceIn(0f, 1f)
-        val safeY = y.coerceIn(0f, 1f)
+        setRawPointerState(x, y, tracking, inputEpoch = state.value.inputEpoch,
+            expiresAtMs = SystemClock.elapsedRealtime() + FrameAdmissionPolicy.POINTER_MAX_AGE_MS)
+    }
+
+    internal fun setRawPointerState(x: Float, y: Float, tracking: Boolean, inputEpoch: Long, expiresAtMs: Long) {
+        val snapshot = PointerSnapshot(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f), tracking)
         _state.update {
-            it.copy(rawPointer = PointerSnapshot(safeX, safeY, tracking))
+            if (it.inputEpoch != inputEpoch) it
+            else it.copy(rawPointer = snapshot, rawPointerExpiresAtMs = if (tracking) expiresAtMs else 0L)
         }
     }
 
@@ -382,10 +390,19 @@ object AirRuntime {
     fun pointerSnapshot(): PointerSnapshot = state.value.pointer
 
     internal fun setCalibrationGesture(frame: CalibrationGestureFrame?) {
-        _state.update { it.copy(calibrationGesture = frame) }
+        _state.update {
+            if (frame == null || frame.epoch == it.actionEpoch) it.copy(calibrationGesture = frame) else it
+        }
     }
 
     fun rawPointerSnapshot(): PointerSnapshot = state.value.rawPointer
+
+    internal fun freshRawPointer(): PointerSnapshot? {
+        val snapshot = state.value
+        return snapshot.rawPointer.takeIf {
+            it.tracking && SystemClock.elapsedRealtime() <= snapshot.rawPointerExpiresAtMs
+        }
+    }
 
     fun status(context: Context): RuntimeStatus {
         val snapshot = state.value

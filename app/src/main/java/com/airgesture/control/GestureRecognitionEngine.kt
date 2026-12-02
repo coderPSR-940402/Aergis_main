@@ -238,8 +238,9 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 val captureElapsedNs = cameraNs.takeIf { source == FrameTimeSource.CAMERA_ELAPSED_REALTIME }
                 AirAccessibilityService.instance?.setScanExposureClock(captureElapsedNs != null)
                 try {
+                    val sampleElapsedMs = captureElapsedNs?.div(1_000_000L) ?: frame.receivedElapsedMs
                     publishWithAge(result, timestamp, nowIn(source), image.rotationDegrees, frameAge(),
-                        frame.inputEpoch, captureElapsedNs)
+                        frame.inputEpoch, captureElapsedNs, sampleElapsedMs)
                 }
                 finally { currentPixels = null }
                 val gazeState = AirRuntime.state.value
@@ -399,11 +400,13 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     @Synchronized
     private fun publishWithAge(result: GestureRecognizerResult, timestamp: Long,
         observedAtMs: Long, rotationDegrees: Int, ageMs: Long, inputEpoch: Long) =
-        publishWithAge(result, timestamp, observedAtMs, rotationDegrees, ageMs, inputEpoch, null)
+        publishWithAge(result, timestamp, observedAtMs, rotationDegrees, ageMs, inputEpoch, null,
+            SystemClock.elapsedRealtime() - ageMs)
 
     @Synchronized
     private fun publishWithAge(result: GestureRecognizerResult, timestamp: Long,
-        observedAtMs: Long, rotationDegrees: Int, ageMs: Long, inputEpoch: Long, captureElapsedNs: Long?) {
+        observedAtMs: Long, rotationDegrees: Int, ageMs: Long, inputEpoch: Long, captureElapsedNs: Long?,
+        sampleElapsedMs: Long) {
         if (closed.get()) return
         val inputState = AirRuntime.state.value
         if (inputEpoch != inputState.inputEpoch) {
@@ -439,6 +442,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         val elapsedAtPublication = SystemClock.elapsedRealtime()
         val commandDeadlineMs = elapsedAtPublication + VisionResultFreshnessPolicy.DEFAULT_MAX_AGE_MS - freshness.ageMs
         val pointerTapDeadlineMs = elapsedAtPublication + POINTER_MAX_AGE_MS - freshness.ageMs
+        val rawPointerDeadlineMs = sampleElapsedMs + POINTER_MAX_AGE_MS
         diagnosticTrace?.put("actionsFresh", actionsFresh)
         if (!freshness.accepted) {
             Log.d(TAG, "Vision result rejected: ${freshness.reason}")
@@ -635,18 +639,18 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 inputEpoch, pointerEpoch, timestamp) else null
         // Only a target from this authority epoch may bridge a brief index refit.
         val refitAnchor = if (fingertipAim) pinchPointer.refitAnchor(timestamp) else null
+        val pointerEvidence = if (handSelection != null && selectedHand != null) {
+            poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio,
+                requireIndexTip = fingertipAim && refitAnchor == null)
+        } else null
         val pointerTouchTracking = freshness.gapMs <= 350L && !mappingChanged && !ownerChanged && !filterChanged &&
             CommandTrackingEligibility.isEligible(controlSafe, handSelection != null,
-                AirRuntime.pointerEnabled, pointerSample != null,
-                if (selectedHand != null) poseEvidenceEvaluator.evaluatePointer(reusablePointsList,
-                    frameAspectRatio, requireIndexTip = fingertipAim && refitAnchor == null) else null)
+                AirRuntime.pointerEnabled, pointerSample != null, pointerEvidence)
         diagnosticTrace?.put("pointerTouchAllowed", pointerTouchTracking && AirRuntime.pointerClickingEnabled)
         // A previously acquired fingertip has its own image identity. A missing
         // palm, wrist, contact joint or handedness label cannot veto cursor motion.
         // Keep the original protected-pinch path when its required joints remain valid.
-        val partialHand = handSelection == null || selectedHand == null ||
-            !poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio,
-                requireIndexTip = fingertipAim && refitAnchor == null).accepted
+        val partialHand = pointerEvidence?.accepted != true
         if (pointerActive && landmarks.size <= 1 && partialHand &&
             !mappingChanged && !ownerChanged && !filterChanged) {
             val imageTip = trackVisibleFingertip()
@@ -767,7 +771,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                     palmFallback = palmMotionOnly(), trackedFingertip = imageTip, sampledAtMs = timestamp, sampleAgeMs = freshness.ageMs)
                 return
             }
-            if (tipUsable) AirRuntime.setRawPointerState(rawTip.x, rawTip.y, trusted)
+            if (tipUsable) AirRuntime.setRawPointerState(rawTip.x, rawTip.y, trusted, inputEpoch, rawPointerDeadlineMs)
             else AirRuntime.rawPointerSnapshot().let { AirRuntime.setRawPointerState(it.x, it.y, false) }
             val display = gazeDisplay
             val gaze = if (display != null && GazeLab.settings.value.enabled && trusted &&
@@ -921,15 +925,14 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             lastPointerAt = 0L
             lastPointerObservedAt = 0L
             val rawTip = pointerSample
-            AirRuntime.setRawPointerState(rawTip.x, rawTip.y, true)
+            AirRuntime.setRawPointerState(rawTip.x, rawTip.y, true, inputEpoch, rawPointerDeadlineMs)
             if (actionsFresh && poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio,
                     requireIndexTip = fingertipAim).accepted) {
-                val validator = com.airgesture.control.filtering.KinematicValidator()
                 val depthScale = if (rotationDegrees % 180 != 0) 1f else frameAspectRatio
-                AirRuntime.setCalibrationGesture(CalibrationGestureFrame(timestamp, AirRuntime.actionEpoch,
+                AirRuntime.setCalibrationGesture(CalibrationGestureFrame(timestamp, pointerEpoch,
                     handSelection.ownerId, rawTip.x, rawTip.y,
-                    validator.calculateNormalizedFingerDistance(reusablePointsList, frameAspectRatio),
-                    validator.calculateNormalizedFingerDepthDistance(reusablePointsList, frameAspectRatio, depthScale),
+                    pinchValidator.calculateNormalizedFingerDistance(reusablePointsList, frameAspectRatio),
+                    pinchValidator.calculateNormalizedFingerDepthDistance(reusablePointsList, frameAspectRatio, depthScale),
                     if (selectedPoseEvidence?.accepted == true && gestureScore >= .7f) gestureName else "None",
                     // UI delivery-age checks use uptime even when camera timing includes sleep.
                     observedAtMs = SystemClock.uptimeMillis()))
