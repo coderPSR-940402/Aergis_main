@@ -48,7 +48,7 @@
     <string name="pointer_anchor_title">Pointer tracking point</string>
     <string name="pointer_anchor_fingertip">Index fingertip</string>
     <string name="pointer_anchor_palm">Palm</string>
-    <string name="pointer_anchor_help">Move your palm to aim in Palm mode. Each tracking point has its own reach calibration.</string>
+    <string name="pointer_anchor_help">Palm mode aims from the base of your middle finger. Each tracking point has its own reach calibration.</string>
     <string name="pointer_mode">Pointer mode</string>
     <string name="pointer_mode_description">Enable pointer tracking</string>
     <string name="gesture_actions">Gesture Commands</string>

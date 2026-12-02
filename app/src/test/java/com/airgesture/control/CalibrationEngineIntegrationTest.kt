@@ -67,10 +67,13 @@ class CalibrationEngineIntegrationTest {
         try {
             selected.setPointerAnchor(PointerAnchor.PALM)
             assertEquals(PointerAnchor.PALM, ActionMappingStore(RuntimeEnvironment.getApplication()).pointerAnchor())
-            val stationary = hand()
+            val stationary = hand().toMutableList().apply {
+                this[9] = NormalizedLandmark.create(.52f, .46f, 0f)
+            }
             repeat(4) { publish(stationary, 1000L + it * 100L) }
             val first = AirRuntime.pointerSnapshot()
             assertTrue(first.tracking)
+            assertEquals(.46f, AirRuntime.rawPointerSnapshot().y, .0001f)
             val curled = stationary.toMutableList().apply { this[8] = NormalizedLandmark.create(.44f, .58f, 0f) }
             repeat(4) { publish(curled, 1400L + it * 100L) }
             assertEquals(first, AirRuntime.pointerSnapshot())
@@ -79,12 +82,18 @@ class CalibrationEngineIntegrationTest {
             assertTrue(AirRuntime.pointerX < first.x - .01f)
 
             val calibrated = PointerCalibrationProfile(top = .10f, bottom = .45f)
+            RuntimeEnvironment.getApplication()
+                .getSharedPreferences("aergis_calibration", Context.MODE_PRIVATE).edit()
+                .putString("pointer_profile_palm_either_portrait", PointerCalibrationProfileCodec.encode(calibrated))
+                .putBoolean("pointer_profile_palm_either_portrait_enabled", true)
+                .commit()
+            assertNull(store.activeProfile(ControlHandPreference.EITHER, false, PointerAnchor.PALM))
             assertTrue(store.save(calibrated, anchor = PointerAnchor.PALM))
             assertFalse(store.hasValidProfile())
             assertEquals(calibrated, store.profile(anchor = PointerAnchor.PALM))
             AirRuntime.controlMode = ControlMode.READY
             publish(stationary, 2200L)
-            assertEquals(.5f, requireNotNull(AirRuntime.state.value.calibrationGesture).y, .0001f)
+            assertEquals(.46f, requireNotNull(AirRuntime.state.value.calibrationGesture).y, .0001f)
             val oldEpoch = AirRuntime.actionEpoch
             selected.setPointerAnchor(PointerAnchor.INDEX_FINGERTIP)
             assertTrue(AirRuntime.actionEpoch > oldEpoch)
@@ -101,7 +110,37 @@ class CalibrationEngineIntegrationTest {
         assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap()
     }
 
-    @Test fun palmModeDoesNotFollowVisibleFingertipOrClickWhenPalmIsLost() {
+    @Test fun palmModeKeepsMappedContactWhenAnUnrelatedKnuckleLeavesFrame() {
+        AirRuntime.pointerAnchor = PointerAnchor.PALM
+        withMappedBackService { shadow ->
+            val mappings = ActionMappingStore(RuntimeEnvironment.getApplication())
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            val open = hand().toMutableList().apply {
+                this[12] = NormalizedLandmark.create(.64f, .65f, 0f)
+            }
+            val clipped = open.toMutableList().apply {
+                this[13] = NormalizedLandmark.create(.55f, -.05f, 0f)
+            }
+            val closed = clipped.toMutableList().apply {
+                this[4] = NormalizedLandmark.create(.51f, .65f, 0f)
+            }
+            try {
+                mappings.setMapping(RegisteredGesture.THUMB_INDEX_CONTACT, AirAction.HOME)
+                repeat(4) { publish(open, 1000L + it * 70L); looper.idle() }
+                repeat(4) { publish(closed, 1280L + it * 70L); looper.idle() }
+                assertTrue(shadow.globalActionsPerformed.isEmpty())
+                repeat(4) { publish(clipped, 1560L + it * 70L); looper.idle() }
+                assertEquals(listOf(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME),
+                    shadow.globalActionsPerformed)
+                assertTrue(AirRuntime.pointerTracking)
+                assertTrue(shadow.gesturesDispatched.isEmpty())
+            } finally {
+                mappings.setMapping(RegisteredGesture.THUMB_INDEX_CONTACT, AirAction.NONE)
+            }
+        }
+    }
+
+    @Test fun palmModeDoesNotFollowVisibleFingertipOrClickWhenLandmark9IsLost() {
         AirRuntime.pointerAnchor = PointerAnchor.PALM
         withMappedBackService { shadow ->
             AirRuntime.gesturesEnabled = false
@@ -113,7 +152,7 @@ class CalibrationEngineIntegrationTest {
             val epoch = AirRuntime.actionEpoch
 
             val partialPinch = open.toMutableList().apply {
-                this[0] = NormalizedLandmark.create(.5f, 1.1f, 0f)
+                this[9] = NormalizedLandmark.create(.5f, 1.1f, 0f)
                 this[4] = NormalizedLandmark.create(.56f, .65f, 0f)
                 this[8] = NormalizedLandmark.create(.6f, .65f, 0f)
             }

@@ -54,10 +54,10 @@ class PointerCalibrationStore(context: Context) {
         return cachedProfile
     }
 
-    // Preserve the legacy profile only for Either/portrait; never copy it into another context.
+    // Keep fingertip keys stable. The old palm midpoint profile describes a different reach.
     private fun profileKey(hand: ControlHandPreference, landscape: Boolean, anchor: PointerAnchor = PointerAnchor.INDEX_FINGERTIP): String =
         if (anchor == PointerAnchor.INDEX_FINGERTIP && hand == ControlHandPreference.EITHER && !landscape) "pointer_profile"
-        else "pointer_profile_${if (anchor == PointerAnchor.PALM) "palm_" else ""}${hand.name.lowercase()}_${if (landscape) "landscape" else "portrait"}"
+        else "pointer_profile_${if (anchor == PointerAnchor.PALM) "palm_mcp9_" else ""}${hand.name.lowercase()}_${if (landscape) "landscape" else "portrait"}"
 
     private fun enabledKey(hand: ControlHandPreference, landscape: Boolean, anchor: PointerAnchor = PointerAnchor.INDEX_FINGERTIP): String =
         profileKey(hand, landscape, anchor) + "_enabled"
