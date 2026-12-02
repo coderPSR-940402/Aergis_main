@@ -26,11 +26,12 @@ The version values above describe the current project configuration. **They are 
 
 ## Build reference and functional baseline
 
-`baseline-successful-apk` tracks the **newest successful APK-producing Aergis CI build on `main`**. It is a build reference. The functional baseline additionally requires explicit device confirmation tied to the exact APK, commit and CI run; see [the evidence ledger](docs/EVIDENCE_LEDGER.md). CI success alone does not establish usability or release readiness.
+| Baseline | GitHub reference | What it establishes |
+|---|---|---|
+| Latest CI-verified APK | [`baseline-successful-apk`](https://github.com/coderPSR-940402/Aergis_main/tree/baseline-successful-apk) · [APK-producing runs on `main`](https://github.com/coderPSR-940402/Aergis_main/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) | The newest APK build on `main` that passed the checks below and advanced the baseline. Match the run's commit to the baseline branch before downloading its artifact. |
+| Last recorded device acceptance | [`known-good/commit-50`](https://github.com/coderPSR-940402/Aergis_main/tree/known-good/commit-50) · [Device evidence ledger](docs/EVIDENCE_LEDGER.md#baseline-identity-and-authority) | The ledger links the owner's acceptance to CI #50. The installed APK checksum was not recorded. This is a historical rollback reference. |
 
-GitHub reference:
-
-`baseline-successful-apk`
+Record new device acceptance with the exact APK checksum, source commit, CI run, and device test results before updating the functional baseline.
 
 That reference is advanced automatically only after the CI workflow has successfully:
 
@@ -218,6 +219,16 @@ APK model/package checks and preview signing regression suite.
 
 Device-motion sensing is removed. Aergis does not register gyroscope or accelerometer listeners, collect device-motion readings, or pause pointer, pinch, gesture actions or calibration based on phone movement. Camera/display orientation mapping still keeps screen coordinates aligned.
 
+
+## Galaxy A54 verification
+
+Use the signed debug APK from the matching Aergis CI run. Record the APK checksum, commit, run, installed version code, Android build, and test conditions.
+
+1. **Pointer and drag.** Calibrate Fingertip and Palm separately. With each mode, aim at center and edge targets. Start a pinch drag in a harmless test surface, move continuously, and release. Repeat while breaking and restoring tracking. Record drag interruptions, unexpected actions, and pointer jumps on reacquisition.
+2. **Gaze assist.** Validate Gaze Lab calibration and use Fingertip mode. Repeat the same target sequence with assist on and off. Alternate which setting goes first and keep distance, lighting, and orientation consistent. Record attempts, misses, and time to target for each setting, plus any jumps when gaze drops out.
+3. **Accessibility.** With TalkBack and Switch Access tested separately, open Controls, Precision tools, and Gaze Lab. Check that switches have a single actionable control and announce their state. Rotate and return to the app. Use Pause and Stop during an active gesture and check for delayed or repeated touch after recovery.
+
+Link results to the matching build in the [evidence ledger](docs/EVIDENCE_LEDGER.md).
 
 ## Gaze-assisted aiming
 
