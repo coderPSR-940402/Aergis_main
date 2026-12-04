@@ -78,7 +78,7 @@ internal object TestingTools {
         val app = context.applicationContext
         runCatching {
             val root = File(app.filesDir, "testing-recordings").apply { mkdirs() }
-            // Recordings are calibration evidence. Never silently delete previous or failed sessions.
+            // Retention runs after a successful export.
             val now = System.currentTimeMillis()
             val directory = File(root, SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date(now)) +
                 "-" + java.util.UUID.randomUUID().toString().take(8))
@@ -88,7 +88,7 @@ internal object TestingTools {
             val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
             val landscape = app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             val calibration = PointerCalibrationStore(app).activeProfile(runtime.handPreference, landscape, runtime.pointerAnchor)
-            val metadata = JSONObject().put("schema", 1).put("startedAtMs", startedAt)
+            val metadata = JSONObject().put("schema", 2).put("startedAtMs", startedAt)
                 .put("startedAt", SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(now)))
                 .put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("historicalSource", "92eb773ab516df8955f987b874c6041b4d6e8cb2")
                 .put("testSegment", state.value.segment.name).put("filterMode", state.value.filterMode.name).put("appVersion", version).put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -151,7 +151,7 @@ internal object TestingTools {
             }
         }
         if (frameSession == null) return
-        val frame = DiagnosticFrameData.encode(context, image, result, timestamp, inferenceMs, trace, error)
+        val frame = DiagnosticFrameData.encode(context, image, result, timestamp, inferenceMs.takeIf { it >= 0L }, trace, error)
         frame.put("diagnosticOverheadMs", SystemClock.uptimeMillis() - diagnosticStarted)
             .put("cameraSampleRequested", imageDue).put("imageError", imageError ?: JSONObject.NULL)
         val cameraSample = if (imageDue) bitmap else null
@@ -233,7 +233,7 @@ internal object TestingTools {
                 current.imageFailures = imageFailures.get()
                 val root = current.directory.parentFile!!
                 val export = current.finish(endedAt)
-                RecordingLibrary.enforceRetention(root)
+                RecordingLibrary.enforceRetention(root, current.directory)
                 export to RecordingLibrary.list(root)
             }.onSuccess { (export, recordings) ->
                 synchronized(lock) {

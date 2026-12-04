@@ -15,22 +15,24 @@ internal object RecordingLibrary {
         .sortedByDescending { it.name }
         .map { SavedRecording(it.name, complete(it)) }
 
-    /** Remove only old, completed/interrupted recordings; never delete the active session. */
-    fun enforceRetention(root: File, activeDirectory: File? = null, nowMs: Long = System.currentTimeMillis()) {
-        val active = activeDirectory?.canonicalFile
-        val candidates = root.listFiles().orEmpty()
+    /** Rotate old evidence while keeping the export offered to the user available. */
+    fun enforceRetention(root: File, protectedDirectory: File, nowMs: Long = System.currentTimeMillis()) {
+        val protected = protectedDirectory.canonicalFile
+        val recordings = root.listFiles().orEmpty()
             .filter { it.isDirectory && (File(it, "frames.jsonl").isFile || complete(it)) }
-            .filter { it.canonicalFile != active }
             .sortedBy { it.lastModified() }
-            .toMutableList()
-        val expired = candidates.filter { nowMs - it.lastModified() > MAX_AGE_MS }
-        expired.forEach { it.deleteRecursively() }
-        candidates.removeAll(expired.toSet())
-        var totalBytes = candidates.sumOf { it.walkTopDown().filter { file -> file.isFile }.sumOf { file -> file.length() } }
-        while (candidates.size > MAX_SESSIONS || totalBytes > MAX_BYTES) {
-            val oldest = candidates.removeFirstOrNull() ?: break
-            totalBytes -= oldest.walkTopDown().filter { file -> file.isFile }.sumOf { file -> file.length() }
-            oldest.deleteRecursively()
+        val sizes = recordings.associateWith { directory ->
+            directory.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
+        var totalBytes = sizes.values.sum()
+        var count = recordings.size
+        for (directory in recordings) {
+            if (directory.canonicalFile == protected) continue
+            val expired = nowMs - directory.lastModified() > MAX_AGE_MS
+            if ((expired || count > MAX_SESSIONS || totalBytes > MAX_BYTES) && directory.deleteRecursively()) {
+                count--
+                totalBytes -= sizes.getValue(directory)
+            }
         }
     }
 

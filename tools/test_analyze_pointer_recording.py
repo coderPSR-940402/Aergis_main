@@ -99,7 +99,7 @@ class RecordingAnalysisTest(unittest.TestCase):
     def test_discontinuities_never_create_artificial_path_length(self):
         boundaries = [dict(timestampMs=500), dict(timestampMs=0), dict(ownerChanged=True),
                       dict(filterMode='VC49'), dict(commandOwnerId='replacement'),
-                      dict(calibration='new'), dict(actionEpoch=2), dict(rotation=90)]
+                      dict(pointerAnchor='PALM'), dict(calibration='new'), dict(actionEpoch=2), dict(rotation=90)]
         for change in boundaries:
             with self.subTest(change=change):
                 second = frame(33, .8)
@@ -133,6 +133,11 @@ class RecordingAnalysisTest(unittest.TestCase):
                                {'timestampMs': 33, 'commandOwnerId': None, 'actionEpoch': 2},
                                frame(66, .3, commandOwnerId='a', actionEpoch=2)])
         self.assertAlmostEqual(.1, result['reacquisitionMaxDiscontinuity']['current'])
+
+    def test_changed_anchor_during_dropout_is_not_reacquisition(self):
+        rows = [frame(0, pointerAnchor='PALM'), {'timestampMs': 33},
+                frame(66, .8, pointerAnchor='INDEX_FINGERTIP')]
+        self.assertIsNone(self.analyze(rows)['reacquisitionMaxDiscontinuity']['current'])
 
     def test_owner_change_during_dropout_is_not_reacquisition(self):
         result = self.analyze([frame(0, commandOwnerId='a'),

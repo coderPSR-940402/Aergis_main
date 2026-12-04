@@ -181,7 +181,7 @@ value for compatibility, not a current pinch-to-long-press feature.
 **PRECISION** is the default pointer mode. It smooths stationary hand noise,
 responds faster to consistent fine aiming and deliberate travel, and holds an
 isolated large jump until another measurement confirms it. It does not predict
-positions beyond the observed target. **CURRENT** and **VC49** remain selectable
+positions beyond the observed target. **CURRENT**, **VC49** and **CLASSIC** remain selectable
 in Testing Tools for comparison.
 
 Pinch and pose distances account for the upright camera image's aspect ratio.
@@ -200,7 +200,10 @@ reproduction and device validation.
 Use **Calibrate → Saved recordings** to open older reports or recover an interrupted
 recording after relaunch. Recovery preserves the original metadata, frame/event
 logs and sampled images; it rebuilds PDF/ZIP exports and marks unavailable counters
-as unknown. Nothing is automatically deleted. Save the ZIP to retain camera samples.
+as unknown. After a successful export, Aergis removes recordings older than 30 days and then
+removes the oldest recordings until at most 20 sessions and 100 MiB remain.
+The just-exported session stays available even if it alone exceeds the limit.
+Save the ZIP outside Aergis to keep the recording and its camera samples.
 
 `python3 tools/analyze_pointer_recording.py recording.zip` accepts recovered logs
 with incomplete records and reports the unreadable counts. Comparison metrics are
@@ -209,7 +212,7 @@ tracking gaps or changes in owner, calibration, filter, action epoch or rotation
 Relabel when changing stationary targets. FAST first-arrival time is a response
 proxy, not sustained settling or camera-to-display latency.
 
-New recordings compare PRECISION, CURRENT and VC49 from the same measured input.
+New recordings compare PRECISION, CURRENT, VC49 and CLASSIC from the same measured input.
 Older two-filter recordings still open and analyze normally; comparisons split
 when the set of recorded candidates changes.
 
