@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'gradle/verification-metadata.xml'
       - '.github/workflows/dependency-verification.yml'
       - 'tools/verify_dependency_bootstrap.py'
       - 'tools/test_verify_dependency_bootstrap.py'

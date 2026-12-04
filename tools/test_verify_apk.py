@@ -24,6 +24,15 @@ class ApkContractTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 verify_metadata(bad, 1234, '0.10.0-preview')
 
+    def test_packaged_device_contract(self):
+        optional = "  uses-feature-not-required: name='android.hardware.camera'"
+        verify_apk.verify_device_contract(optional)
+        for permission in ('uses-permission', 'uses-permission-sdk-23'):
+            with self.assertRaisesRegex(ValueError, 'Internet'):
+                verify_apk.verify_device_contract(optional + "\n" + permission + ": name='android.permission.INTERNET'")
+        with self.assertRaisesRegex(ValueError, 'rear camera'):
+            verify_apk.verify_device_contract("  uses-feature: name='android.hardware.camera'")
+
     def test_missing_partial_or_wrong_model_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             apk = pathlib.Path(directory) / 'test.apk'

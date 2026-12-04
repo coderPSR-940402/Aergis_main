@@ -131,6 +131,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         val diagnosticStartedAt = SystemClock.uptimeMillis()
         var diagnosticResult: GestureRecognizerResult? = null
         var diagnosticError: String? = null
+        var measuredInferenceMs = -1L
         var handOnlyInference = false
         diagnosticTrace = if (TestingTools.needsFrames()) org.json.JSONObject() else null
         diagnosticTrace?.put("inputEpoch",frame.inputEpoch)
@@ -213,12 +214,15 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 // exposure's remaining budget. Skip this native call and drain the
                 // latest waiting frame; never reset its timestamp to make it fresh.
                 if (discardUnusableExposure() || closed.get()) return
+                val inferenceStart = SystemClock.uptimeMillis()
                 val result = delegateRecovery.infer(onGpu = activeDelegate == Delegate.GPU.name) {
                     if (currentLandmarker != null) LandmarkOnlyGestureResult(
                         currentLandmarker.detectForVideo(mpImage, imageProcessingOptions, timestamp))
                     else currentRecognizer!!.recognizeForVideo(mpImage, imageProcessingOptions, timestamp)
                 }
                 val inferenceEnd = SystemClock.uptimeMillis()
+                val inferenceMs = inferenceEnd - inferenceStart
+                measuredInferenceMs = inferenceMs
                 if (closed.get()) return
                 if (sourceContextChanged(AirRuntime.state.value)) {
                     recordFrameAdmissionRejection(FrameAdmissionPolicy.Rejection.SOURCE_CONTEXT_CHANGED, timestamp, frameAge())
@@ -256,7 +260,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 val publishEnd = SystemClock.uptimeMillis()
                 lastPipelineAgeMs = frameAge().coerceAtLeast(0L)
                 metrics.recordFrame(publishEnd, frameAgeAtStart, preEnd - preStart,
-                    inferenceEnd - preEnd, publishEnd - inferenceEnd, lastPipelineAgeMs)
+                    inferenceMs, publishEnd - inferenceEnd, lastPipelineAgeMs)
                 runCatching {
                     val observed = AirRuntime.state.value
                     AergisDevLoop.sampleFrame(LiveDiagnosticSample(publishEnd, System.currentTimeMillis(),
@@ -264,7 +268,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                         handId = diagnosticOwnerId, pointerX = observed.pointer.x, pointerY = observed.pointer.y,
                         gesture = observed.lastGesture, contactState = observed.pointerInteraction.name,
                         cameraAgeMs = lastPipelineAgeMs, analyzedFrameGapMs = diagnosticFrameGapMs,
-                        inferenceMs = inferenceEnd - preEnd, sensorDeliveryMs = sensorDeliveryMs,
+                        inferenceMs = inferenceMs, sensorDeliveryMs = sensorDeliveryMs,
                         workerQueueMs = workerQueueMs),
                         observed.rawPointer.x, observed.rawPointer.y, observed.rawPointer.tracking)
                 }
@@ -273,7 +277,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                     .put("captureToAnalysisMs", workerQueueMs)
                     .put("sensorDeliveryMs", sensorDeliveryMs ?: org.json.JSONObject.NULL)
                     .put("workerQueueMs", workerQueueMs)
-                    .put("preprocessMs", preEnd - preStart).put("inferenceMs", inferenceEnd - preEnd)
+                    .put("preprocessMs", preEnd - preStart).put("inferenceMs", inferenceMs)
                     .put("publishMs", publishEnd - inferenceEnd).put("frameToPointerMs", lastPipelineAgeMs))
             } finally {
                 mpImage.close()
@@ -303,7 +307,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 val image = diagnosticImage
                 if (!closed.get() && image != null && TestingTools.needsFrames()) runCatching {
                     TestingTools.onFrame(context, image, diagnosticResult, diagnosticStartedAt,
-                        SystemClock.uptimeMillis() - diagnosticStartedAt, diagnosticTrace, diagnosticError,
+                        measuredInferenceMs, diagnosticTrace, diagnosticError,
                         lastPipelineAgeMs)
                 }.onFailure { Log.w(TAG, "Testing frame capture failed", it) }
             }
