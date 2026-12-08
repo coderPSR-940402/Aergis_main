@@ -225,20 +225,35 @@ class TestingToolsRegressionTest {
     }
 
     @Test fun oversizedExportSurvivesRetentionAndCanBeReopened() {
-        val root = java.nio.file.Files.createTempDirectory("oversized-export").toFile()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val root = File(context.filesDir, "testing-recordings").apply { mkdirs() }
+        AirRuntime.running = true
+        AirRuntime.cameraReady = true
         try {
-            val directory = File(root, "current").apply { mkdirs() }
-            File(directory, "report.pdf").writeText("report")
-            java.io.RandomAccessFile(File(directory, "recording.zip"), "rw").use {
+            TestingTools.start(context)
+            val current = root.listFiles()!!.single()
+            // A sparse input exercises the byte limit without allocating a large fixture.
+            java.io.RandomAccessFile(File(current, "sample.bin"), "rw").use {
                 it.setLength(RecordingLibrary.MAX_BYTES + 1)
             }
-            val old = File(root, "old").apply { mkdirs(); File(this, "frames.jsonl").writeText("{}") }
-            RecordingLibrary.enforceRetention(root, directory)
+            val old = File(root, "expired").apply { mkdirs(); File(this, "frames.jsonl").writeText("{}") }
+            old.setLastModified(System.currentTimeMillis() - RecordingLibrary.MAX_AGE_MS - 1000)
+            TestingTools.refreshRecordings(context)
+            val refreshDeadline = System.nanoTime() + 10_000_000_000L
+            while (old.exists() && System.nanoTime() < refreshDeadline) Thread.sleep(10)
             assertFalse(old.exists())
-            val export = RecordingLibrary.open(root, directory.name)
+            TestingTools.stop()
+            val deadline = System.nanoTime() + 20_000_000_000L
+            while (TestingTools.state.value.status == RecordingStatus.EXPORTING && System.nanoTime() < deadline) Thread.sleep(10)
+            assertEquals(RecordingStatus.READY, TestingTools.state.value.status)
+            val export = RecordingLibrary.open(root, current.name)
             assertTrue(export.pdf.canRead())
-            assertEquals(RecordingLibrary.MAX_BYTES + 1, export.bundle.length())
-        } finally { root.deleteRecursively() }
+            ZipFile(export.bundle).use { assertEquals(RecordingLibrary.MAX_BYTES + 1, it.getEntry("sample.bin").size) }
+        } finally {
+            TestingTools.stop()
+            AirRuntime.running = false
+            AirRuntime.cameraReady = false
+        }
     }
 
     @Test fun comparisonRunsSplitAtMissingFramesAndEveryContextReset() {
