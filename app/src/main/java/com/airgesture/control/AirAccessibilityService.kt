@@ -743,6 +743,14 @@ class AirAccessibilityService : AccessibilityService() {
             // Output-only feedback/highlight windows are not foreground app changes.
             // In particular, showing command feedback must not erase the chosen target.
             val active = rootInActiveWindow
+            if (active == null) {
+                // A package name on an event is not proof that our window is active.
+                // During a window transition Android can temporarily return no root;
+                // keep the foreground authority unknown rather than fail open as SAFE.
+                clearScreenSelection("own_window_root_unavailable")
+                AirRuntime.setForegroundContext(ForegroundContextState())
+                return
+            }
             val ownOverlayOverAnotherApp = active?.packageName?.toString()?.let { it != packageName } == true
             if (Build.VERSION.SDK_INT < 33) {
                 @Suppress("DEPRECATION")
