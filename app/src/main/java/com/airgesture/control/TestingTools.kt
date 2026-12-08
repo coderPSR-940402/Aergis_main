@@ -233,7 +233,10 @@ internal object TestingTools {
                 current.imageFailures = imageFailures.get()
                 val root = current.directory.parentFile!!
                 val export = current.finish(endedAt)
-                RecordingLibrary.enforceRetention(root)
+                RecordingLibrary.enforceRetention(root, current.directory)
+                check(listOf(export.pdf, export.bundle).all { it.isFile && it.canRead() && it.length() > 0 }) {
+                    "Recording export is unavailable"
+                }
                 export to RecordingLibrary.list(root)
             }.onSuccess { (export, recordings) ->
                 synchronized(lock) {
@@ -261,7 +264,10 @@ internal object TestingTools {
     fun refreshRecordings(context: Context, restoreLatest: Boolean = false) {
         val root = File(context.applicationContext.filesDir, "testing-recordings")
         writer.execute {
-            runCatching { RecordingLibrary.list(root) }.onSuccess { recordings ->
+            runCatching {
+                RecordingLibrary.removeExpired(root, synchronized(lock) { session?.directory })
+                RecordingLibrary.list(root)
+            }.onSuccess { recordings ->
                 synchronized(lock) {
                     _state.value = _state.value.copy(recordings = recordings)
                     if (restoreLatest && state.value.status == RecordingStatus.IDLE) {

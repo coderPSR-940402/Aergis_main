@@ -224,6 +224,23 @@ class TestingToolsRegressionTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun oversizedExportSurvivesRetentionAndCanBeReopened() {
+        val root = java.nio.file.Files.createTempDirectory("oversized-export").toFile()
+        try {
+            val directory = File(root, "current").apply { mkdirs() }
+            File(directory, "report.pdf").writeText("report")
+            java.io.RandomAccessFile(File(directory, "recording.zip"), "rw").use {
+                it.setLength(RecordingLibrary.MAX_BYTES + 1)
+            }
+            val old = File(root, "old").apply { mkdirs(); File(this, "frames.jsonl").writeText("{}") }
+            RecordingLibrary.enforceRetention(root, directory)
+            assertFalse(old.exists())
+            val export = RecordingLibrary.open(root, directory.name)
+            assertTrue(export.pdf.canRead())
+            assertEquals(RecordingLibrary.MAX_BYTES + 1, export.bundle.length())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun comparisonRunsSplitAtMissingFramesAndEveryContextReset() {
         val changes = listOf("filterMode" to "VC49", "commandOwnerId" to "new-owner", "calibration" to "new",
             "actionEpoch" to 2, "rotation" to 90, "ownerChanged" to true, "timestampMs" to 1500L,
