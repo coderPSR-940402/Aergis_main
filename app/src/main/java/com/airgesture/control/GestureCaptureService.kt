@@ -47,6 +47,7 @@ class GestureCaptureService : Service(), LifecycleOwner {
     private var visionEngine: GestureRecognitionEngine? = null
     private var analysis: ImageAnalysis? = null
     private var stopping = false
+    private var foregroundStarted = false
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
@@ -63,12 +64,27 @@ class GestureCaptureService : Service(), LifecycleOwner {
     override fun onCreate() {
         super.onCreate()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        createChannel()
+        val promotionFailure = try {
+            startForeground(NOTIFICATION_ID, notification())
+            null
+        } catch (failure: SecurityException) {
+            failure
+        } catch (failure: IllegalStateException) {
+            failure
+        }
+        if (promotionFailure != null) {
+            Log.w("GestureCaptureService", "Android denied camera foreground promotion", promotionFailure)
+            AirRuntime.visionError = getString(R.string.camera_start_rejected)
+            stopSelf()
+            return
+        }
+        foregroundStarted = true
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         executor = trackingExecutor("aergis-inference")
         captureExecutor = trackingExecutor("aergis-capture")
-        createChannel()
-        startForeground(NOTIFICATION_ID, notification())
+        AirRuntime.visionError = null
         AirRuntime.running = true
         AirRuntime.controlMode = ControlMode.READY
         val mappings = ActionMappingStore(this)
@@ -224,6 +240,10 @@ class GestureCaptureService : Service(), LifecycleOwner {
     override fun onDestroy() {
         stopping = true
         try {
+            if (!foregroundStarted) {
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+                return
+            }
             // Revoke output before any platform/native cleanup can fail or block.
             AirRuntime.controlMode = ControlMode.OFF
             AirRuntime.running = false

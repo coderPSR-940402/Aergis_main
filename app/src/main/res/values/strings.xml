@@ -80,6 +80,7 @@
     <string name="vision_error_title">Vision error</string>
     <string name="session_start_error_title">Cannot start session</string>
     <string name="camera_permission_required">Camera permission is required to start capture.</string>
+    <string name="camera_start_rejected">Android blocked camera access. Keep Aergis open, check camera permission and try again.</string>
     <string name="mapping_thumb_up">Thumb up</string>
     <string name="mapping_victory">Victory / peace</string>
     <string name="mapping_open_palm">Open palm</string>
@@ -96,7 +97,7 @@
     <string name="action_long_press">Long press</string>
     <string name="action_scroll_up">Scroll up</string>
     <string name="action_scroll_down">Scroll down</string>
-    <string name="calibration_context">Profile: %1$s hand • %2$s</string>
+    <string name="calibration_context">Profile: %1$s hand • %2$s • %3$s</string>
     <string name="orientation_portrait">Portrait</string>
     <string name="orientation_landscape">Landscape</string>
     <string name="calibration_reach_guidance">Comfortable Reach maps a smaller camera area to the whole screen. If the pointer still disappears near the bottom, reduce Bottom reach. Changes apply live.</string>
