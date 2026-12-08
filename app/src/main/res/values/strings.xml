@@ -44,7 +44,7 @@
     <string name="diagnostics_accepted">accepted</string>
     <string name="diagnostics_rejected">rejected</string>
     <string name="diagnostics_dispatch_counts">Dispatch outcomes: %1$d completed • %2$d cancelled • %3$d rejected • %4$d policy-denied • %5$d submitted • %6$d unavailable • %7$d failed</string>
-    <string name="diagnostics_privacy_note">This summary shows counts and reasons. If you start a recording in Testing Tools, Aergis saves sampled camera images, hand landmarks, and gesture and action data on this device. Saving or sharing an export creates a copy outside Aergis.</string>
+    <string name="diagnostics_privacy_note">This summary shows counts and reasons. If you start a recording in Testing Tools, Aergis saves sampled camera images, hand landmarks, and gesture and action data on this device. Older recordings are removed after 30 days or when storage limits are reached during export. Save the ZIP outside Aergis to keep a copy.</string>
     <string name="pointer_anchor_title">Pointer tracking point</string>
     <string name="pointer_anchor_fingertip">Index fingertip</string>
     <string name="pointer_anchor_palm">Palm</string>
@@ -141,7 +141,7 @@
     <string name="testing_saved">Report saved</string>
     <string name="testing_start_camera">Start the camera session to enable the mirror and recording.</string>
     <string name="testing_filter_mode">Pointer filter: %1$s • switch</string>
-    <string name="testing_filter_description">Precision steadies aim and responds faster to deliberate movement. Switch to Current or VC49 to compare; recordings preserve all three outputs.</string>
+    <string name="testing_filter_description">Precision steadies aim and responds faster to deliberate movement. Switch to Current, VC49 or Classic to compare. Recordings preserve all four outputs.</string>
     <string name="testing_segment">Test segment: %1$s • next</string>
     <string name="ui_brand">AERGIS</string>
     <string name="ui_brand_subtitle">AIR GESTURE CONTROL</string>

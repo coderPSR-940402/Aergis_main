@@ -17,7 +17,7 @@ internal object DiagnosticFrameData {
         } } ?: emptyList()
 
     fun encode(context: Context, image: RgbaFrameData, result: GestureRecognizerResult?, timestamp: Long,
-        inferenceMs: Long, trace: JSONObject?, error: String?): JSONObject {
+        inferenceMs: Long?, trace: JSONObject?, error: String?): JSONObject {
         val state = AirRuntime.state.value
         val rotation = image.rotationDegrees
         val hands = JSONArray()
@@ -49,7 +49,7 @@ internal object DiagnosticFrameData {
         val vision = state.visionTelemetry
         val actions = state.actionDispatchTelemetry
         return (trace ?: JSONObject()).put("timestampMs", timestamp).put("cameraTimestampNs", image.timestampNs)
-            .put("resultTimestampMs", result?.timestampMs() ?: JSONObject.NULL).put("inferenceMs", inferenceMs)
+            .put("resultTimestampMs", result?.timestampMs() ?: JSONObject.NULL).put("inferenceMs", inferenceMs ?: JSONObject.NULL)
             .put("width", image.width).put("height", image.height).put("rotation", rotation)
             .put("cropRect", image.cropRect).put("imageCoordinates", "upright + horizontal mirror; full frame, no crop")
             .put("hands", hands).put("reason", when { error != null -> "INFERENCE_ERROR"; result == null -> "MODEL_WAIT"; else -> state.pointerFeedback.name })
