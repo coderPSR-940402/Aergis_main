@@ -10,27 +10,30 @@ internal object RecordingLibrary {
     const val MAX_BYTES = 100L * 1024L * 1024L
     const val MAX_AGE_MS = 30L * 24L * 60L * 60L * 1_000L
 
-    fun list(root: File): List<SavedRecording> = root.listFiles().orEmpty()
+    private fun directories(root: File) = root.listFiles().orEmpty()
         .filter { it.isDirectory && (File(it, "frames.jsonl").isFile || complete(it)) }
+
+    fun list(root: File): List<SavedRecording> = directories(root)
         .sortedByDescending { it.name }
         .map { SavedRecording(it.name, complete(it)) }
 
-    /** Remove only old, completed/interrupted recordings; never delete the active session. */
+    fun removeExpired(root: File, activeDirectory: File?, nowMs: Long = System.currentTimeMillis()) {
+        directories(root).filter { it != activeDirectory && nowMs - it.lastModified() > MAX_AGE_MS }
+            .forEach { check(it.deleteRecursively()) { "Could not remove expired recording" } }
+    }
+
     fun enforceRetention(root: File, activeDirectory: File? = null, nowMs: Long = System.currentTimeMillis()) {
-        val active = activeDirectory?.canonicalFile
-        val candidates = root.listFiles().orEmpty()
-            .filter { it.isDirectory && (File(it, "frames.jsonl").isFile || complete(it)) }
-            .filter { it.canonicalFile != active }
-            .sortedBy { it.lastModified() }
-            .toMutableList()
-        val expired = candidates.filter { nowMs - it.lastModified() > MAX_AGE_MS }
-        expired.forEach { it.deleteRecursively() }
-        candidates.removeAll(expired.toSet())
-        var totalBytes = candidates.sumOf { it.walkTopDown().filter { file -> file.isFile }.sumOf { file -> file.length() } }
-        while (candidates.size > MAX_SESSIONS || totalBytes > MAX_BYTES) {
-            val oldest = candidates.removeFirstOrNull() ?: break
-            totalBytes -= oldest.walkTopDown().filter { file -> file.isFile }.sumOf { file -> file.length() }
-            oldest.deleteRecursively()
+        removeExpired(root, activeDirectory, nowMs)
+        val recordings = directories(root).sortedBy { it.lastModified() }
+        val sizes = recordings.associateWith { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+        var bytes = sizes.values.sum()
+        var count = recordings.size
+        for (directory in recordings) {
+            if (bytes <= MAX_BYTES && count <= MAX_SESSIONS) break
+            if (directory == activeDirectory) continue
+            check(directory.deleteRecursively()) { "Could not remove old recording" }
+            bytes -= sizes.getValue(directory)
+            count--
         }
     }
 

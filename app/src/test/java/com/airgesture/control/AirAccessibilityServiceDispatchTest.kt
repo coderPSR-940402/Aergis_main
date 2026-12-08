@@ -288,7 +288,16 @@ class AirAccessibilityServiceDispatchTest {
 
     @Test
     @Suppress("DEPRECATION")
-    fun queuedPinchCannotLaunchANewlySelectedApp() {
+    fun queuedPinchCannotLaunchANewlySelectedApp() = verifyQueuedChooserLaunch(true)
+
+    @Test
+    fun queuedSwipeCannotLaunchANewlySelectedApp() = verifyQueuedChooserLaunch(false)
+
+    @Suppress("DEPRECATION")
+    private fun verifyQueuedChooserLaunch(pinch: Boolean) {
+        fun launch() {
+            if (pinch) service.dispatchSelectionPinch() else service.dispatch(AirAction.SWIPE_RIGHT)
+        }
         val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
             .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
         val packages = shadowOf(service.packageManager)
@@ -308,11 +317,11 @@ class AirAccessibilityServiceDispatchTest {
         AirRuntime.pointerEnabled = false
         try {
             service.dispatch(AirAction.NEXT_ITEM)
-            service.dispatchSelectionPinch()
+            launch()
             looper.idle()
             assertEquals(null, shadowOf(activity).nextStartedActivity)
 
-            service.dispatchSelectionPinch(); looper.idle()
+            launch(); looper.idle()
             assertEquals("com.example.second", shadowOf(activity).nextStartedActivity?.component?.packageName)
         } finally { chooser.pause().stop().destroy() }
     }
