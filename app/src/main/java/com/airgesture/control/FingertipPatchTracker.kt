@@ -5,6 +5,8 @@ import kotlin.math.sqrt
 /** Immutable fingertip appearance: motion-only fallback, no template drift or age expiry. */
 internal class FingertipPatchTracker {
     data class Point(val x: Float, val y: Float)
+    private val patch = FloatArray(81)
+    private var referenceEnergy = 0f
     private var template: FloatArray? = null
     private var x = 0
     private var y = 0
@@ -14,8 +16,6 @@ internal class FingertipPatchTracker {
     private var tipOffsetY = 0
     val hasReference: Boolean get() = template != null
     private val scores = FloatArray((2 * MAX_SEARCH_RADIUS + 1) * (2 * MAX_SEARCH_RADIUS + 1))
-    private val xs = IntArray(scores.size)
-    private val ys = IntArray(scores.size)
     private val searchPixels = FloatArray((2 * MAX_SEARCH_RADIUS + 17) * (2 * MAX_SEARCH_RADIUS + 17))
 
     /** Seed from model image coordinates before any rotation or screen mapping. */
@@ -35,8 +35,9 @@ internal class FingertipPatchTracker {
         // fingertip offset. Do not clamp the reported fingertip to the patch center.
         val cx = px.coerceIn(8, w - 9)
         val cy = py.coerceIn(8, h - 9)
-        val patch = sample(cx, cy, luminance)
-        if (energy(patch) < 1000f) return
+        sample(cx, cy, luminance)
+        referenceEnergy = patch.sumOf { (it * it).toDouble() }.toFloat()
+        if (referenceEnergy < 1000f) return
         tipOffsetX = px - cx; tipOffsetY = py - cy
         template = patch; x = cx; y = cy; width = w; height = h
     }
@@ -45,7 +46,6 @@ internal class FingertipPatchTracker {
         if (w != width || h != height) { reset(); return null }
         var best = -1f; var bx = x; var by = y
         var count = 0
-        val referenceEnergy = energy(reference)
         // Keep the small-image contract while permitting normal fingertip travel
         // between slower inference results on the actual camera stream.
         val radius = maxOf(24, minOf(MAX_SEARCH_RADIUS, w / 10, h / 10))
@@ -68,25 +68,30 @@ internal class FingertipPatchTracker {
                 }
                 val denominator = sqrt(referenceEnergy * (square-sum*sum/81f).coerceAtLeast(0f))
                 val score = if (denominator > 1f) dot / denominator else -1f
-                xs[count]=cx; ys[count]=cy; scores[count++]=score
+                scores[count++] = score
                 if (score > best) { best = score; bx = cx; by = cy }
             }
         var second = -1f
-        for (i in 0 until count) if ((xs[i]-bx)*(xs[i]-bx)+(ys[i]-by)*(ys[i]-by) >= 64)
-            second = maxOf(second,scores[i])
+        var index = 0
+        for (cy in minY..maxY) {
+            val dy = cy - by
+            for (cx in minX..maxX) {
+                val dx = cx - bx
+                if (dx * dx + dy * dy >= 64) second = maxOf(second, scores[index])
+                index++
+            }
+        }
         if (best < .92f || best - second < .08f) { reset(); return null }
         if (bx + tipOffsetX !in 0 until w || by + tipOffsetY !in 0 until h) { reset(); return null }
         x = bx; y = by
         return Point((x + tipOffsetX).toFloat()/w, (y + tipOffsetY).toFloat()/h)
     }
-    private fun sample(x: Int, y: Int, lum: (Int,Int)->Float): FloatArray {
-        val values = FloatArray(81); var i=0
-        for (dy in -8..8 step 2) for (dx in -8..8 step 2) values[i++] = lum(x+dx,y+dy)
-        val mean=values.average().toFloat()
-        for (j in values.indices) values[j]-=mean
-        return values
+    private fun sample(x: Int, y: Int, lum: (Int, Int) -> Float) {
+        var i = 0
+        for (dy in -8..8 step 2) for (dx in -8..8 step 2) patch[i++] = lum(x + dx, y + dy)
+        val mean = patch.average().toFloat()
+        for (j in patch.indices) patch[j] -= mean
     }
-    private fun energy(p: FloatArray): Float = p.sumOf { (it*it).toDouble() }.toFloat()
     fun reset() { template=null }
 
     private companion object { const val MAX_SEARCH_RADIUS = 64 }
