@@ -1,5 +1,53 @@
 # Aergis Evidence Ledger and Decision Log
 
+## 2026-12-11 — local subpixel tracking and native MediaPipe evaluation
+
+Both `main` and `baseline-successful-apk` resolved to `be8513bf7717eb70804f39b470580eb3e66f13f7`. The latest recorded explicit device acceptance is historical CI #50, with an unknown installed APK checksum. These experiments used a local worktree. [Baseline GitHub CI](https://github.com/coderPSR-940402/Aergis_main/actions/runs/48188601603)
+
+### Image-only pointer refinement
+
+The tracker keeps the accepted integer search center for the next frame. Four existing correlation scores around that center estimate a fractional offset independently along each axis. A clipped, tied, nearly flat, nonfinite or nearly perfect peak, or an out-of-image estimate, yields the integer position. A 0.08-image-pixel hold radius suppresses stationary noise while small movements accumulate relative to the last output. The original correlation and ambiguity tests still precede refinement. The engine maps the resulting position only after revoking pending input, drag and calibration evidence. Practice uses the same tracker. The cited learned point-tracking work motivated testing local refinement; the interpolation here uses existing normalized cross-correlation scores. [Research reference](https://arxiv.org/abs/2612.13468)
+
+A preliminary local comparison used 36 smoothed random textures across 49 subpixel offsets. On 1,748 eligible neighborhoods, mean/p95 pixel errors were 0.405/0.679 for integer localization, 0.067/0.157 for independent-axis parabolas and 0.112/0.600 for the coupled quadratic with a half-pixel stability bound. The ungated fractional output also showed 0.0147 px RMS motion on a noisy fractional hold. This prompted testing the final hold radius, stricter near-perfect-match fallback and a 0.025-px-per-frame fine-aim sequence.
+
+### Paired JVM replay
+
+Run `tools/benchmarks/run_fingertip.sh be8513bf7717eb70804f39b470580eb3e66f13f7` from the worktree on JDK 17 with Kotlin CLI or the cached Gradle distribution. The script compiles both actual tracker implementations into one process. Six deterministic textures, identical 8-bit synthetic inputs, immutable templates and the same seed locations were used. The 640×480 scene exercises camera-sized input; other scenes use 128×96. Partial-hand frames remove a peripheral shape. Occlusion removes the entire tip and a simulated landmark reseeds it after return. This measures the image-only pointer estimate before display mapping or filtering. Camera acquisition, MediaPipe inference, Android, rendering and input dispatch are outside the timer.
+
+Values run from integer baseline to retained implementation. Latencies are medians across three warmed, alternated process runs, each with 11,916 timed searches per implementation. Errors use distinct visible frames; repeat passes contribute only to timing. The 640×480 timing sample is smaller and its mean rose about 58 µs. Aggregate timing varied across runs.
+
+| Scene | Visible frames | Mean error, px | p95 error, px | Mean search, µs | p95 search, µs |
+|---|---:|---:|---:|---:|---:|
+| exact-hold | 216 | 0.000 → 0.000 | 0.000 → 0.000 | 236.6 → 237.0 | 274.9 → 273.1 |
+| stationary | 216 | 0.000 → 0.000 | 0.000 → 0.000 | 244.3 → 241.1 | 335.8 → 395.7 |
+| fractional-hold | 216 | 0.572 → 0.252 | 0.605 → 0.492 | 248.0 → 238.4 | 363.9 → 339.0 |
+| slow-aim | 216 | 0.390 → 0.170 | 0.662 → 0.407 | 235.5 → 228.1 | 280.7 → 268.0 |
+| fine-aim | 216 | 0.404 → 0.182 | 0.659 → 0.440 | 244.8 → 233.8 | 275.8 → 270.0 |
+| reversals | 216 | 0.385 → 0.166 | 0.691 → 0.421 | 239.8 → 245.5 | 318.0 → 336.3 |
+| edge | 216 | 0.402 → 0.164 | 0.660 → 0.421 | 140.0 → 136.9 | 176.5 → 180.1 |
+| partial-hand | 216 | 0.390 → 0.170 | 0.662 → 0.407 | 248.7 → 245.3 | 364.2 → 337.3 |
+| occlusion | 180 | 0.245 → 0.118 | 0.480 → 0.291 | 277.3 → 249.3 | 714.0 → 401.2 |
+| camera-size | 72 | 0.388 → 0.163 | 0.621 → 0.399 | 958.3 → 1016.1 | 1117.4 → 1142.9 |
+| all | 1980 | 0.314 → 0.137 | 0.622 → 0.406 | 258.9 → 258.1 | 425.6 → 419.5 |
+
+Across all scenes both trackers returned positions for all 1,980 visible frames and had zero false matches across 2,016 total frames. A false match is any output while hidden or an error above 2 px while visible. Both rejected all 36 occluded frames; subsequent polls without a template are excluded from timing. RMS frame-to-frame jitter after settling was 0 px on each exact, noisy integer and noisy fractional hold for both trackers. Across six reacquisitions, reported displacement rose from 5.000 to 5.476 px for 5.48 px of actual motion. The mean magnitude of the displacement error fell from 0.480 to 0.198 px. These synthetic results support retaining the local change. Real fingertip appearance, camera noise, display scaling and touch behavior still require paired device evidence.
+
+### Native runtime decision
+
+The native stable coordinate `com.google.mediapipe:tasks-vision:1.3.0` exists on Google Maven. Its Android manifest requires API 28. The isolated candidate failed `:app:processDebugMainManifest` on the app's API 26 contract. The AAR supplies an ARM64 JNI library; the vision POM lists matching tasks-core and an optional LiteRT-LM dependency. The Android API accepts GPU through BaseOptions/Delegate. GPU driver initialization and fallback depend on the device. The Flutter changelog covers a different binding. [Google Maven metadata](https://dl.google.com/dl/android/maven2/com/google/mediapipe/tasks-vision/maven-metadata.xml) · [Android setup](https://ai.google.dev/edge/mediapipe/solutions/setup_android) · [Release notes](https://github.com/google-ai-edge/mediapipe/releases/tag/v1.3.0) · [Flutter changelog](https://pub.dev/packages/mediapipe_vision/changelog)
+
+The preceding stable 1.2.3 built an isolated debug APK with identical bundled models. ARM64 JNI bytes were 11,015,096 (1.0.0), 15,971,160 (1.2.3) and 16,562,200 (1.3.0). These are file sizes. Static ELF inspection found a strong undefined `aligned_alloc@LIBC_P` import in all three, including the shipped baseline. The earlier manifests declare minSdk 24; API 26–27 native loading therefore merits a separate device check. No native performance or compatibility improvement was established. Keep 1.0.0. [Android libc symbol map](https://android.googlesource.com/platform/bionic/+/refs/heads/main/libc/libc.map.txt)
+
+### Local verification
+
+The retained MediaPipe 1.0.0 build passed 885 JVM and Robolectric tests, including 18 tracker tests. The 95 Python tests and the captured DevLoop replay also passed. Debug lint reported zero errors and 249 warnings. The debug APK passed the package, version, device contract and model checks. The first combined build lost its Gradle daemon during release processing.
+
+The isolated MediaPipe 1.2.3 trial passed 881 JVM and Robolectric tests and the debug APK checks. Its minified release failed in R8 on missing LiteRT-LM classes referenced by MediaPipe's image embedder. This is additional release compatibility evidence for retaining 1.0.0.
+
+### Device acceptance still required
+
+Pair the same recorded inputs, model hashes, orientation, settings, thermal starting state and lighting on the same ARM64 device. On API 26–27 first verify JNI load. On an A54-class phone exercise CPU, GPU initialization and first inference, GPU failure recovery, repeated start/stop and rotation. Measure landmark error against labels, gesture and drag outcomes, stationary screen jitter, acquisition and reacquisition, frame throughput and inference latency, native PSS, sustained temperature and battery draw. Compare integer and refined builds separately from runtime candidates. There was no attached device, configured AVD or KVM in this workspace.
+
 ## 2026-11-17 — fingertip-only image tracking continuation
 
 Resolved CI build reference: `dfc053303497755e4dd38add447f79fe7e5c77ca`.
