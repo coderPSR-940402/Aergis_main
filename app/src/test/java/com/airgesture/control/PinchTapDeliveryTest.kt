@@ -170,6 +170,93 @@ class PinchTapDeliveryTest {
         assertEquals(AirAction.NONE, interpreter.takePointerAction(250L, true, true))
     }
 
+    @Test fun irregularCadenceDeliversExactlyOneCorrectAction() {
+        val random = java.util.Random(253)
+        val open = pose(false)
+        val closed = pose(true)
+        for (maxGap in listOf(100, 125, 200)) repeat(10_000) { trial ->
+            val interpreter = GestureInterpreter()
+            val hold = trial % 2 == 0
+            val expected = if (hold) AirAction.POINTER_DRAG else AirAction.TAP
+            var age = -100L
+            var delivered = AirAction.NONE
+            while (age <= 600) {
+                val contact = age >= 0 && age < (if (hold) 350 else 125)
+                val t = 1000 + age
+                interpreter.processFrame(if (contact) closed else open, t)
+                val action = interpreter.takePointerAction(t, true, true)
+                if (action != AirAction.NONE) {
+                    assertEquals(AirAction.NONE, delivered)
+                    delivered = action
+                }
+                age += if (age < 0) 100 else 16 + random.nextInt(maxGap - 15)
+            }
+            assertEquals("maxGap=$maxGap trial=$trial", expected, delivered)
+        }
+    }
+
+    @Test fun lateDecisionRequiresAnUninterruptedVerifiedPinchAndImmediateDelivery() {
+        fun pending(ready: Boolean = true, interrupted: Boolean = false): GestureInterpreter {
+            val g = approach()
+            g.processFrame(pose(true), 94L)
+            assertEquals(AirAction.NONE, g.takePointerAction(94L, true, true))
+            if (interrupted) {
+                g.processFrame(pose(true).apply { this[4] = Point3D(.51f, .5f) }, 150L)
+                assertEquals(AirAction.NONE, g.takePointerAction(150L, true, true))
+            }
+            g.processFrame(pose(true), 218L)
+            assertEquals(AirAction.NONE, g.takePointerAction(218L, ready, true))
+            return g
+        }
+        for (held in listOf(false, true)) {
+            val g = pending()
+            g.processFrame(pose(held), 418L)
+            assertEquals(if (held) AirAction.POINTER_DRAG else AirAction.TAP,
+                g.takePointerAction(418L, true, true))
+            assertEquals(AirAction.NONE, g.takePointerAction(418L, true, true))
+            for (bad in listOf(pending(false), pending(interrupted = true))) {
+                bad.processFrame(pose(held), 418L)
+                assertEquals(AirAction.NONE, bad.takePointerAction(418L, true, true))
+            }
+            val gap = pending()
+            gap.processFrame(pose(held), 419L)
+            assertEquals(AirAction.NONE, gap.takePointerAction(419L, true, true))
+            val blocked = pending()
+            blocked.processFrame(pose(held), 418L)
+            assertEquals(AirAction.NONE, blocked.takePointerAction(418L, false, true))
+            assertFalse(blocked.hasPendingTap)
+            assertEquals(AirAction.NONE, blocked.takePointerAction(418L, true, true))
+        }
+    }
+
+    @Test fun invalidDepthCannotDeliverPendingTapInEitherMode() {
+        for (holdToDrag in listOf(false, true)) {
+            val g = approach()
+            g.processFrame(pose(true), 94L)
+            g.takePointerAction(94L, false, holdToDrag)
+            g.processFrame(pose(false), 160L, depthScale = Float.NaN)
+            assertEquals(AirAction.NONE, g.takePointerAction(160L, true, holdToDrag))
+            assertFalse(g.hasPendingTap)
+        }
+    }
+
+    @Test fun invalidOrAmbiguousLateEvidenceCannotSupplyRelease() {
+        for (case in listOf("depth", "band", "disabled", "mode", "reset")) {
+            val g = approach()
+            g.processFrame(pose(true), 94L)
+            g.takePointerAction(94L, true, true)
+            g.processFrame(pose(true), 218L)
+            g.takePointerAction(218L, true, true)
+            if (case == "reset") g.resetActions()
+            val frame = pose(false)
+            if (case == "band") frame[4] = Point3D(.51f, .5f)
+            g.processFrame(frame, 418L, actionsAllowed = case != "disabled",
+                depthScale = if (case == "depth") Float.NaN else 1f)
+            assertEquals(case, AirAction.NONE, g.takePointerAction(418L, true, case != "mode"))
+            assertFalse(g.hasPendingTap)
+        }
+    }
+
     private fun approach() = GestureInterpreter().also {
         it.processFrame(pose(false), 1L)
         it.processFrame(pose(true), 34L)

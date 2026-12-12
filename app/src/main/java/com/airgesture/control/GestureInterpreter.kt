@@ -35,6 +35,7 @@ class GestureInterpreter(
     // pointer hotspot was not dispatchable in the confirmation frame.
     private var pendingTapAt: Long? = null
     private var pickupQualified = false
+    private var verifiedHoldAt: Long? = null
     private var lastEvidenceAt: Long? = null
 
     val hasPendingTap: Boolean get() = pendingTapAt != null
@@ -55,7 +56,18 @@ class GestureInterpreter(
     }
 
     internal fun takePointerAction(timestampMs: Long, targetReady: Boolean, holdToDrag: Boolean): AirAction {
-        if (!hasPendingTap) return AirAction.NONE
+        val confirmedAt = pendingTapAt ?: return AirAction.NONE
+        if (timestampMs - confirmedAt > PENDING_TAP_MAX_MS) {
+            // processFrame admitted one decisive sample. Never queue it while
+            // waiting for the overlay, or allow a second delivery attempt.
+            pendingTapAt = null
+            if (!holdToDrag || !targetReady || timestampMs != lastEvidenceAt) return AirAction.NONE
+            return if (clickStateMachine.dragReady) AirAction.POINTER_DRAG else AirAction.TAP
+        }
+        verifiedHoldAt = timestampMs.takeIf {
+            holdToDrag && targetReady && it == lastEvidenceAt && it > confirmedAt &&
+                clickStateMachine.awaitingHoldDecision(confirmedAt)
+        }
         // Once a hold qualifies, losing the hotspot must never convert it to a click.
         if (holdToDrag && clickStateMachine.dragReady) pickupQualified = true
         val action = when {
@@ -87,6 +99,8 @@ class GestureInterpreter(
         // A duplicate, regressing, or discontinuous camera timestamp cannot carry a
         // confirmed tap forward into a new inference sequence.
         val previousEvidence = lastEvidenceAt
+        val priorHold = verifiedHoldAt
+        verifiedHoldAt = null
         if (timestampMs < 0L || (previousEvidence != null &&
                 (timestampMs <= previousEvidence || timestampMs - previousEvidence > 350L)))
             resetActions()
@@ -126,13 +140,17 @@ class GestureInterpreter(
         }
         val depthSeparation = validator.calculateNormalizedFingerDepthDistance(landmarks, aspectRatio, depthScale)
         val clickState = clickStateMachine.processFrame(dNorm, timestampMs, depthSeparation)
-        if (clickState) {
+        if (!dNorm.isFinite() || !depthSeparation.isFinite()) {
+            // Invalid contact resets the detector. That reset is never an opening.
+            pendingTapAt = null
+        } else if (clickState) {
             pendingTapAt = timestampMs
             pickupQualified = false
         } else if (pendingTapAt?.let { timestampMs < it || timestampMs - it > PENDING_TAP_MAX_MS } == true) {
-            // Keep a previously CONFIRMED click across an ordinary release, never
-            // across invalid evidence, a timestamp discontinuity, or the delivery budget.
-            pendingTapAt = null
+            // An interval can straddle both the 125 ms hold threshold and the
+            // 250 ms expiry. Only a fresh release or a proven hold may resolve it.
+            if (priorHold == null || !clickStateMachine.resolvesHoldAfter(priorHold))
+                pendingTapAt = null
         }
         val approaching = clickStateMachine.isPointerLocked
         val pressed = clickStateMachine.getCurrentState() == ClickHysteresisStateMachine.State.CLICKED
@@ -154,6 +172,7 @@ class GestureInterpreter(
     fun resetActions() {
         clickStateMachine.reset()
         pendingTapAt = null
+        verifiedHoldAt = null
         lastEvidenceAt = null
         swipeEngine.reset()
     }

@@ -17,15 +17,17 @@ here require new physical verification.
   Restart that timer on a sample gap over 200 ms, a projected distance in the
   hysteresis band or a depth veto. An open sample can deliver a previously
   confirmed short tap. Once pickup qualifies, losing the target cannot turn
-  that pickup into a release tap. The existing 250 ms delivery limit still applies.
+  that pickup into a release tap. The ordinary delivery limit remains 250 ms.
+  Hold to drag can use one additional decision frame under the conditions below.
 * [Android touch slop](https://developer.android.com/develop/ui/views/touch-and-input/gestures/movement)
   accounts for incidental movement. Camera refits can also move the estimated
   fingertip while the user holds still. Keep the existing frozen target and
   8 dp agreement tolerance. Movement alone supplies no drag evidence.
   Compare the contact anchor and current cursor with one applied overlay
   position and carry those exact pixels and cancellation generation into dispatch.
-* Default pinch taps, explicitly mapped drag poses, pointer filters, calibration
-  and tracking confidence thresholds retain their existing behavior. If drag
+* Invalid contact depth now drops a pending action in either mode. Explicitly
+  mapped drag poses, pointer filters, calibration and tracking confidence
+  thresholds retain their existing behavior. If drag
   feedback occurs with Hold to drag disabled, check the assigned pose and
   action origin in the recording before tuning recognition thresholds.
 
@@ -41,13 +43,40 @@ The blocked pickup test reproduced a release tap before the second revision.
 anchor modes and a quick release with a shifted hand. The accessibility tests
 move the overlay between validation and native dispatch.
 
-An additional local stress run used Java Random seed 253 and 10,000 sequences
-per range. Each began open 100 ms before confirmation, then alternated between
-125 ms and 350 ms contact durations across trials, with a ready target and
-uniform integer frame intervals. Intervals of 16–100 and 16–125 ms produced
-no misses. At 16–200 ms, 1,172 sequences expired without an action. No range
-produced a duplicate or the opposite action. This deliberately extreme case
-exposes the cost of retaining the existing freshness limit.
+## Irregular camera intervals
+
+At `e66dba4`, a contact confirmed at 0 ms could remain tight at 124 ms
+and go unseen until 324 ms. The detector waited for 125 ms of hold evidence
+and then expired the action before it could inspect the decisive sample.
+
+The previous frame must show tight contact continuously since confirmation,
+a verified target and Hold to drag enabled. It must be a separate observation
+before pickup qualifies. The next frame must arrive within 200 ms and show
+either explicit opening or a qualifying hold. The target must still pass both
+hotspot checks on that frame. The latest possible decision is 124 + 200 = 324 ms
+after confirmation. A late decision cannot wait for the overlay or retry.
+The native dispatch deadline, tracking gates and ordinary tap timeout are unchanged.
+An invalid depth sample resets contact and cannot count as release.
+
+### Comparison
+
+`PinchTapDeliveryTest.irregularCadenceDeliversExactlyOneCorrectAction` uses
+Java Random seed 253 and 10,000 sequences per interval range (16–100, 16–125
+and 16–200 ms). Each starts open 100 ms before confirmation. Trials alternate
+between 350 ms holds and 125 ms taps with a ready target.
+
+| Candidate | Misses | Wrong or duplicate actions | Other checks |
+| --- | ---: | ---: | --- |
+| Previous branch tip | 1,172 | 0 | All misses occurred in the widest range |
+| 50 ms hold | 0 | 11,561 | Failed the fixed-cadence tap test |
+| 325 ms general timeout | 0 | 0 | Failed two pending-action expiry tests |
+| One verified decision frame | 0 | 0 | Preserves both expiry tests |
+
+A separate local sweep covered every prior observation at 1–124 ms and every
+next gap up to 350 ms that crossed the 250 ms timeout. It varied target
+availability on both frames and used open, tight and ambiguous positions.
+Of 241,800 cases, 5,550 delivered the expected action and 236,250 rejected it.
+None replayed on a subsequent open frame.
 
 The values are engineering choices. Irregular cadence can still miss the deadline,
 and a slow tap held past the threshold can still drag. Before rollout, record

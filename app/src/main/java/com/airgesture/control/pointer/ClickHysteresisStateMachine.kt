@@ -23,6 +23,15 @@ class ClickHysteresisStateMachine(
     internal val dragReady: Boolean
         get() = heldSince?.let { lastTimestampMs!! - it >= DRAG_HOLD_MS } == true
 
+    // Only the original, uninterrupted contact can bridge a slow decision frame.
+    internal fun awaitingHoldDecision(confirmedAt: Long): Boolean =
+        heldSince == confirmedAt && !dragReady
+
+    internal fun resolvesHoldAfter(previousMs: Long): Boolean {
+        val now = lastTimestampMs ?: return false
+        return now - previousMs in 1L..MAX_HOLD_SAMPLE_MS && (observedOpen || dragReady)
+    }
+
     val isPointerLocked: Boolean
         get() = currentState == State.ENGAGING || currentState == State.CLICKED
 
