@@ -17,6 +17,21 @@ MODEL_CONTRACTS = (
 )
 
 
+UNIVERSAL = {'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'}
+
+
+def verify_abis(apk, variant):
+    expected = {'arm64-v8a'} if variant == 'arm64' else UNIVERSAL
+    with zipfile.ZipFile(apk) as z:
+        libs = [name for name in z.namelist() if name.startswith('lib/') and name.endswith('.so')]
+        if {name.split('/')[1] for name in libs} != expected:
+            raise ValueError('Unexpected packaged ABIs')
+        for abi in expected:
+            if libs.count(f'lib/{abi}/libmediapipe_tasks_jni.so') != 1:
+                raise ValueError(f'Missing MediaPipe JNI for {abi}')
+        return sorted(expected)
+
+
 def verify_metadata(badging, version_code, version_name):
     package = re.search(r'^package: (.*)$', badging, re.MULTILINE)
     if not package:
@@ -63,6 +78,8 @@ def main():
     parser.add_argument('--aapt', required=True)
     parser.add_argument('--version-code', required=True, type=int)
     parser.add_argument('--version-name', required=True)
+    parser.add_argument('--variant', choices=('debug', 'release', 'arm64'),
+                        help='Require the expected native ABIs and MediaPipe JNI library')
     parser.add_argument('--check-device-contract', action='store_true',
                         help='Verify offline permissions and optional rear camera for current CI builds')
     parser.add_argument('--legacy-gesture-only', action='store_true',
@@ -71,6 +88,8 @@ def main():
     badging = subprocess.run([args.aapt, 'dump', 'badging', str(args.apk)],
                              check=True, capture_output=True, text=True).stdout
     verify_metadata(badging, args.version_code, args.version_name)
+    if args.variant:
+        verify_abis(args.apk, args.variant)
     if args.check_device_contract:
         verify_device_contract(badging)
     if args.legacy_gesture_only:

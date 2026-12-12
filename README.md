@@ -7,7 +7,7 @@ Aergis is an Android air-gesture control application. The repository is the acti
 | Property | Current value |
 |---|---|
 | Package | `com.airgesture.control` |
-| Version name | Declared in `app/build.gradle.kts` |
+| Version name | Milestone and channel in `baseline.properties`, plus CI run number |
 | Preview version code | `1000 + GITHUB_RUN_NUMBER` in CI, `1000` locally |
 | Minimum SDK | `26` |
 | Compile / target SDK | `36` |
@@ -37,9 +37,9 @@ That reference is advanced automatically only after the CI workflow has successf
 
 1. run unit tests;
 2. run Android lint;
-3. assembled the debug APK;
+3. assembled universal debug and optimized ARM64 previews;
 4. assembled the minified release APK;
-5. verified the debug APK package, version, bundled models, and preview signing certificate;
+5. verified both previews, including package, version, ABIs, models, alignment and signing certificate;
 6. verified the minified release APK package, version, and bundled models;
 7. exercised isolated production signing with an ephemeral key;
 8. generated APK SHA-256 checksums and uploaded the build artifacts; and
@@ -78,20 +78,15 @@ Run the Android and host checks from the repository root with Java 17, Android S
 
 ```sh
 python3 -m unittest discover -s tools -p 'test_*.py'
-./gradlew test :app:lint :app:assembleDebug :app:assembleRelease
+./gradlew test :app:lint :app:assembleDebug :app:assembleRelease :app:assembleArm64
 ```
 
 The full workflow is in [Aergis CI](.github/workflows/ci.yml).
 
-A successful CI run produces:
-
-- debug APK
-- minified unsigned release APK
-- APK SHA-256 checksums
-- test and lint reports
-- machine-readable baseline metadata
-
-The APK artifact name is tied to the commit SHA, making the build traceable to its source revision.
+For Galaxy A54 testing, download **Aergis-ARM64-Installable**. Each APK is
+delivered separately with its version, variant and source in the filename.
+See [build delivery](docs/BUILD_DELIVERY.md) for verification, changelogs,
+updates and rollback. [Milestone history](CHANGELOG.md) tracks product changes.
 
 ### Offline model preparation
 
@@ -116,7 +111,7 @@ Do not replace the working implementation with unrelated historical Aergis repos
 
 ## Installing preview updates
 
-Use the **debug APK** from Aergis CI for device testing. Debug APKs use the
+Use the **ARM64 installable** on the A54 or **universal debug** for broader compatibility. Both use the
 permanent public preview identity in `ci/aergis-preview.keystore`; CI verifies
 its certificate before uploading an APK. Its password and key password are
 `android`, and its alias is `androiddebugkey`. This is intentionally a public
@@ -125,7 +120,7 @@ preview builds. Release artifacts remain unsigned and require a separate
 private production signing key.
 
 CI preview version codes are `1000 + GITHUB_RUN_NUMBER`. Install newer CI builds
-over older ones to retain app data, calibration and permissions; local builds
+over older ones to retain app data, calibration and permissions; local builds by default
 use version code 1000 and cannot replace a newer CI APK normally. Re-running the
 same CI run retains the same version code and signing identity.
 
@@ -229,7 +224,7 @@ Device-motion sensing is removed. Aergis does not register gyroscope or accelero
 
 ## Galaxy A54 verification
 
-Use the signed debug APK from the matching Aergis CI run. Record the APK checksum, commit, run, installed version code, Android build, and test conditions.
+Use the signed ARM64 APK from the matching Aergis CI run on the Galaxy A54. Record the APK checksum, commit, run, installed version code, Android build, and test conditions.
 
 1. **Pointer and drag.** Calibrate Fingertip and Palm separately. With each mode, aim at center and edge targets. Start a pinch drag in a harmless test surface, move continuously, and release. Repeat while breaking and restoring tracking. Record drag interruptions, unexpected actions, and pointer jumps on reacquisition.
 2. **Gaze assist.** Validate Gaze Lab calibration and use Fingertip mode. Repeat the same target sequence with assist on and off. Alternate which setting goes first and keep distance, lighting, and orientation consistent. Record attempts, misses, and time to target for each setting, plus any jumps when gaze drops out.

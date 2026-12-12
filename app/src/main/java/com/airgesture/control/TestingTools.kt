@@ -90,7 +90,7 @@ internal object TestingTools {
             val calibration = PointerCalibrationStore(app).activeProfile(runtime.handPreference, landscape, runtime.pointerAnchor)
             val metadata = JSONObject().put("schema", 2).put("startedAtMs", startedAt)
                 .put("startedAt", SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(now)))
-                .put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("historicalSource", "92eb773ab516df8955f987b874c6041b4d6e8cb2")
+                .put("build", JSONObject(BuildInformation.fields)).put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("historicalSource", "92eb773ab516df8955f987b874c6041b4d6e8cb2")
                 .put("testSegment", state.value.segment.name).put("filterMode", state.value.filterMode.name).put("appVersion", version).put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
                 .put("android", Build.VERSION.RELEASE).put("handPreference", runtime.handPreference.name).put("pointerAnchor", runtime.pointerAnchor.name)
                 .put("orientation", if (landscape) "landscape" else "portrait")

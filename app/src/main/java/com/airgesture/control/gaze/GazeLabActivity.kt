@@ -41,7 +41,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.airgesture.control.AirRuntime
-import com.airgesture.control.BuildConfig
+import com.airgesture.control.BuildInformation
 import com.airgesture.control.R
 import com.airgesture.control.CalibrationGestureFrame
 import com.airgesture.control.ControlMode
@@ -376,8 +376,7 @@ class GazeLabActivity : ComponentActivity() {
                 calibrationDisplay?.let { GazeValidation.isCovered(it, empiricalRadius!!, exposure) } != true
             "$label: $detail ($evidence)" + if (outside) " outside envelope or unavailable" else ""
         }.joinToString("; ")
-        val report = "Aergis Gaze Lab | build " + BuildConfig.VERSION_CODE +
-            " | source " + BuildConfig.SOURCE_COMMIT +
+        val report = "Aergis Gaze Lab\n${BuildInformation.text}\n" +
             " | metric v3: pixel-weighted full-screen diagonal and short-edge envelope | " + (resultText ?: "") +
             " | held-out " + details + " | positive dx=right, positive dy=down"
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
@@ -475,7 +474,7 @@ class GazeLabActivity : ComponentActivity() {
 
     private fun copyComparison() {
         val result = comparisonResult ?: return
-        val report = "Aergis Gaze Lab comparison | build ${BuildConfig.VERSION_CODE} | source ${BuildConfig.SOURCE_COMMIT}" +
+        val report = "Aergis Gaze Lab comparison\n${BuildInformation.text}\n" +
             "\nShared Precision hand filter and gaze fit. Lower hand gain scales displacement around each target's starting point." +
             "\n$result"
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager

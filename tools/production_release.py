@@ -9,7 +9,8 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from verify_apk import verify_metadata, verify_model, verify_models
+from verify_apk import verify_abis, verify_metadata, verify_model, verify_models
+from build_delivery import product, version_name, verify_identity
 
 
 def production_version(run_number):
@@ -60,23 +61,49 @@ def request():
                 run_attempt=os.environ['GITHUB_RUN_ATTEMPT'])
 
 
+def source_version(root, number):
+    config = root / 'baseline.properties'
+    if config.exists() and re.search(r'^product.channel=', config.read_text(), re.M):
+        milestone, channel, _ = product(root)
+        return dict(product_version=milestone, channel=channel,
+                    version_name=version_name(milestone, channel, number, production=True))
+    # Immutable, pre-migration rollback sources have no channel configuration.
+    gradle = (root / 'app/build.gradle.kts').read_text()
+    names = re.findall(r'^\s*versionName = "([^"\n]+)"$', gradle, re.M)
+    if len(names) != 1 or not re.fullmatch(r'[0-9A-Za-z.+-]+', names[0]):
+        raise ValueError('Unsupported historical version declaration')
+    return dict(version_name=names[0].removesuffix('-preview'))
+
+
 def prepare():
     metadata = request()
     # Only already-integrated history can be built; PR merge refs/fork commits fail closed.
     metadata['model_contract'] = source_model_contract(metadata['source_commit'], metadata['kind'])
     subprocess.run(['git', 'worktree', 'add', '--detach', 'source', metadata['source_commit']], check=True)
-    gradle = Path('source/app/build.gradle.kts').read_text()
-    versions = re.findall(r'^\s*versionName = "([^"\n]+)"$', gradle, re.M)
-    if len(versions) != 1 or not re.fullmatch(r'[0-9A-Za-z.+-]+', versions[0]):
-        raise ValueError('Source must declare one supported version name')
-    metadata['version_name'] = versions[0].removesuffix('-preview')
+    number = int(os.environ['GITHUB_RUN_NUMBER'])
+    metadata.update(source_version(Path('source'), number))
+    metadata.update(run_number=number, build_date=os.environ['AERGIS_BUILD_DATE'],
+                    repository=os.environ['GITHUB_REPOSITORY'], origin='Production',
+                    commit=metadata['source_commit'], variant='release', architecture='universal')
+    previous = subprocess.run(['git', 'describe', '--tags', '--match', 'production-*',
+                               '--abbrev=0', metadata['source_commit']+'^'], capture_output=True, text=True)
+    metadata['comparison'] = (checked_output(['git', 'rev-list', '-1', previous.stdout.strip()]).strip()
+                              if previous.returncode == 0 else None)
     Path('release-request.json').write_text(json.dumps(metadata, indent=2)+'\n')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+        digest = hashlib.sha256(Path('release-request.json').read_bytes()).hexdigest()
+        output.write(f"request_digest={digest}\n")
         output.write(f"version_code={metadata['version_code']}\nversion_name={metadata['version_name']}\n")
 
 
 def sign():
-    metadata = json.loads(Path('candidate/release-request.json').read_text())
+    request_bytes = Path('candidate/release-request.json').read_bytes()
+    expected_digest = os.environ.get('AERGIS_REQUEST_DIGEST')
+    if expected_digest is not None and hashlib.sha256(request_bytes).hexdigest() != expected_digest:
+        raise ValueError('Release request changed after source selection')
+    metadata = json.loads(request_bytes)
+    if not re.fullmatch(r'[0-9A-Za-z.+-]+', metadata['version_name']):
+        raise ValueError('Invalid release version')
     expected_request = request()
     for key, expected in expected_request.items():
         if metadata.get(key) != expected:
@@ -97,6 +124,17 @@ def sign():
     subprocess.run([str(tools/'zipalign'), '-c', '4', str(apk)], check=True)
     output = Path('production'); output.mkdir(exist_ok=True)
     signed = output/'Aergis-production.apk'
+    if 'product_version' in metadata:
+        if (metadata['commit'] != expected_request['source_commit'] or
+                metadata['run_number'] != int(os.environ['GITHUB_RUN_NUMBER']) or
+                metadata['repository'] != os.environ['GITHUB_REPOSITORY'] or
+                metadata['origin'] != 'Production'):
+            raise ValueError('Build identity differs from signing request')
+        verify_abis(apk, 'release')
+        verify_identity(checked_output([str(tools/'aapt'), 'dump', 'xmltree', str(apk),
+                                        'AndroidManifest.xml']), metadata, 'release')
+        signed = output / (f"Aergis-v{metadata['version_name']}-production-{metadata['run_number']}"
+                           f"-universal-{expected_request['source_commit'][:7]}.apk")
     # Keys exist only inside this job's temporary directory, never Gradle or artifacts.
     with tempfile.TemporaryDirectory(prefix='aergis-sign-', dir=os.environ['RUNNER_TEMP']) as directory:
         key = Path(directory)/'release.jks'
@@ -116,9 +154,14 @@ def sign():
     verify_candidate_models(signed)
     with signed.open('rb') as apk_stream:
         digest = hashlib.file_digest(apk_stream, 'sha256').hexdigest()
-    metadata.update(package='com.airgesture.control', certificate_sha256=expected_cert,
+    metadata.update(filename=signed.name, package='com.airgesture.control', certificate_sha256=expected_cert,
                     apk_sha256=digest,
-                    run_url=f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}")
+                    run_url=f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}")
+    if 'run_number' in metadata:
+        from changelog import generate
+        metadata['apks'] = {'production': dict(bytes=signed.stat().st_size, filename=signed.name, sha256=digest)}
+        generate(dict(metadata, channel=metadata.get('channel', 'historical'),
+                      product_version=metadata.get('product_version', metadata['version_name'])), {}, output)
     (output/'release-manifest.json').write_text(json.dumps(metadata, indent=2)+'\n')
     (output/'apk-signing.txt').write_text(report)
     (output/'sha256.txt').write_text(f"{metadata['apk_sha256']}  {signed.name}\n")

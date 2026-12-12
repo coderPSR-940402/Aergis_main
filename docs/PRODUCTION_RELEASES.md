@@ -86,3 +86,13 @@ temporary-key cleanup. Fixtures live outside the
 workspace artifact paths and are deleted; they are never releases or install
 candidates. This does not configure production credentials, exercise the manual
 production workflow end to end, install an APK, or verify device/data rollback.
+
+## Build identity and historical sources
+
+The workflow reads the selected revision's milestone and channel from
+`baseline.properties`. Pre-migration worktrees retain the historical version
+parser. The existing production version override is still required. The release
+candidate remains universal, and the public preview key has no role in private
+signing. The signing job checks current build identity against the unsigned
+manifest and publishes the candidate changelog as a separate artifact. A draft
+or a passing build is insufficient evidence of physical acceptance.

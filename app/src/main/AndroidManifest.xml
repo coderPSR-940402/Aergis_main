@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <queries><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent></queries>
     <application android:allowBackup="false" android:label="Aergis" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
+        <meta-data android:name="com.airgesture.control.BUILD" android:value="${buildIdentity}" />
         <provider android:name=".DevLoopSnapshotProvider" android:authorities="${applicationId}.devloop"
             android:exported="true" android:permission="android.permission.DUMP" />
         <provider android:name="androidx.core.content.FileProvider"

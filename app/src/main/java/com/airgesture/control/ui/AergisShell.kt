@@ -88,7 +88,7 @@ internal fun AergisShell(
                                 }
                                 Text(stringResource(R.string.ui_brand), Modifier.weight(1f),
                                     style = AergisType.Brand, color = AergisColors.Text)
-                                if (selected.root) Text(stringResource(R.string.product_build_short, BuildConfig.VERSION_CODE),
+                                if (selected.root) Text(stringResource(R.string.product_build_short, BuildConfig.CI_NUMBER.takeUnless { it == "unavailable" } ?: BuildConfig.ORIGIN),
                                     modifier = Modifier.testTag("build-identity"),
                                     style = MaterialTheme.typography.labelMedium, color = AergisColors.Muted)
                             }

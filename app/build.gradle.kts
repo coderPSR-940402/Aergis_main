@@ -1,4 +1,7 @@
+import java.time.temporal.ChronoUnit
 import java.net.URI
+import java.util.Properties
+import java.time.Instant
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -9,14 +12,50 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val product = Properties().apply { rootProject.file("baseline.properties").inputStream().use { load(it) } }
+val milestone = product.getProperty("product.version")
+require(milestone.matches(Regex("""(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}""")))
+val channel = product.getProperty("product.channel")
+require(channel in listOf("preview", "beta", "rc", "stable"))
+val productionCode = System.getenv("AERGIS_PRODUCTION_VERSION_CODE")?.toInt()
+val ci = System.getenv("GITHUB_ACTIONS") == "true"
+fun runField(key: String): String = if (!ci) "unavailable" else
+    requireNotNull(System.getenv(key)).also { require(it.matches(Regex("[1-9][0-9]*"))) }
+val number = runField("GITHUB_RUN_NUMBER")
+val runId = runField("GITHUB_RUN_ID")
+val attempt = runField("GITHUB_RUN_ATTEMPT")
+val origin = when {
+    productionCode != null -> "Production"
+    !ci -> "Local"
+    System.getenv("GITHUB_EVENT_NAME") == "pull_request" -> "PR"
+    System.getenv("GITHUB_REF") == "refs/heads/main" -> "Main"
+    else -> "Manual"
+}
+val repository = if (ci) requireNotNull(System.getenv("GITHUB_REPOSITORY")) else "unavailable"
+require(repository.matches(Regex("[a-zA-Z0-9_./-]+")))
+val buildDate = System.getenv("AERGIS_BUILD_DATE")?.let { Instant.parse(it) }
+    ?: Instant.now().truncatedTo(ChronoUnit.SECONDS)
+fun git(vararg args: String) = providers.exec {
+    workingDir(rootProject.projectDir)
+    commandLine("git", *args)
+}.standardOutput.asText.get().trim()
+val revision = if (ci) {
+    requireNotNull(System.getenv(if (productionCode == null) "GITHUB_SHA" else "SOURCE_SHA"))
+        .also { require(it.matches(Regex("[0-9a-f]{40}")) && git("rev-parse", "HEAD") == it) }
+} else runCatching {
+    git("rev-parse", "HEAD") + if (git("status", "--porcelain").isEmpty()) "" else "-dirty"
+}.getOrDefault("unknown")
+val floorCode = product.getProperty("product.versionCode.floor").toInt()
+val previewCode = if (ci) Math.addExact(floorCode, number.toInt())
+    else System.getenv("AERGIS_LOCAL_VERSION_CODE")?.toInt() ?: floorCode
+require(previewCode in floorCode..2_000_000_000)
+val developmentName = "$milestone-${if (channel == "stable") "preview" else channel}." +
+    if (ci) number else "local"
+val displayChannel = if (channel == "stable" && productionCode == null) "preview" else channel
+
 android {
     namespace = "com.airgesture.control"
     compileSdk = 36
-
-    // CI run numbers increase across main and PR builds of the same workflow.
-    // Re-running a build keeps its version; local builds use the preview floor.
-    val previewBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orElse("0").get().toInt()
-    require(previewBuildNumber in 0..2_099_999_000) { "Invalid preview build number" }
 
     signingConfigs {
         create("preview") {
@@ -29,19 +68,23 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.airgesture.control"
+        applicationId = product.getProperty("product.applicationId")
         minSdk = 26
         targetSdk = 36
-        buildConfigField("String", "SOURCE_COMMIT", "\"${System.getenv("GITHUB_SHA") ?: "local-uncommitted"}\"")
-        versionCode = 1000 + previewBuildNumber
-        versionName = "0.10.0-preview"
+        versionCode = previewCode
+        versionName = developmentName
+        mapOf("SOURCE_COMMIT" to revision, "PRODUCT_VERSION" to milestone,
+            "CHANNEL" to displayChannel, "CI_NUMBER" to number, "CI_RUN_ID" to runId,
+            "CI_ATTEMPT" to attempt, "BUILD_DATE" to buildDate.toString(),
+            "ORIGIN" to origin, "REPOSITORY" to repository).forEach { (key, value) ->
+            buildConfigField("String", key, "\"$value\"")
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Production and rollback use their own monotonic version namespace. Signing
     // occurs in a separate job: no private key or password is exposed to Gradle.
-    providers.environmentVariable("AERGIS_PRODUCTION_VERSION_CODE").orNull?.let { value ->
-        val code = value.toInt()
+    productionCode?.let { code ->
         require(code in 2_000_000_001..2_100_000_000) { "Invalid production version code" }
         defaultConfig.versionCode = code
         val name = providers.environmentVariable("AERGIS_PRODUCTION_VERSION_NAME").get()
@@ -71,6 +114,20 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("arm64") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            ndk { abiFilters += "arm64-v8a" }
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("preview")
+        }
+        configureEach {
+            val architecture = if (name == "arm64") "arm64-v8a" else "universal"
+            buildConfigField("String", "ARCHITECTURE", "\"$architecture\"")
+            manifestPlaceholders["buildIdentity"] = listOf("Aergis", milestone, displayChannel,
+                number, runId, attempt, name, architecture, buildDate, revision, origin, repository)
+                .joinToString("|")
         }
     }
 
@@ -166,7 +223,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-service:2.10.0")
     implementation("androidx.core:core-ktx:1.18.0")

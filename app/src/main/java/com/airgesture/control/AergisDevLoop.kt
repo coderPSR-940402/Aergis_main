@@ -26,7 +26,7 @@ internal object AergisDevLoop {
         if (worker != null) return
         runCatching {
             DevLoopWorker(java.io.File(context.filesDir, "devloop"),
-                "${BuildConfig.SOURCE_COMMIT}:${BuildConfig.VERSION_CODE}",
+                BuildInformation.devLoopId,
                 android.os.SystemClock::uptimeMillis, System::currentTimeMillis,
                 { android.util.Log.i("AergisDevLoop", it) }).also { worker = it; it.start() }
         }

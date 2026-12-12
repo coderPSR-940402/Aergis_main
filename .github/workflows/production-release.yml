@@ -37,11 +37,14 @@ jobs:
     timeout-minutes: 35
     outputs:
       version_code: ${{ steps.request.outputs.version_code }}
+      request_digest: ${{ steps.request.outputs.request_digest }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Capture build timestamp
+        run: echo "AERGIS_BUILD_DATE=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
       - name: Validate integrated source and rollback review
         id: request
         run: python3 tools/production_release.py prepare
@@ -122,6 +125,7 @@ jobs:
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
       - name: Sign and independently verify candidate
         env:
+          AERGIS_REQUEST_DIGEST: ${{ needs.build.outputs.request_digest }}
           PRODUCTION_KEYSTORE_BASE64: ${{ secrets.PRODUCTION_KEYSTORE_BASE64 }}
           PRODUCTION_STORE_PASSWORD: ${{ secrets.PRODUCTION_STORE_PASSWORD }}
           PRODUCTION_KEY_PASSWORD: ${{ secrets.PRODUCTION_KEY_PASSWORD }}
@@ -134,6 +138,13 @@ jobs:
           path: production/
           if-no-files-found: error
           retention-days: 90
+      - name: Retain production changelog separately
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Aergis-Changelog
+          path: production/changelog.*
+          overwrite: true
+          if-no-files-found: error
       - name: Clean signing material
         if: always()
         run: |
