@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1009,14 +1010,24 @@ class AirAccessibilityServiceDispatchTest {
             .putBoolean("pointer_dragging_enabled", enabled).commit()
     }
 
-    // Reflection lets these regressions run against the pre-feature baseline as well.
-    private fun beginPinchDrag(epoch: Long = AirRuntime.actionEpoch) {
-        val method = AirAccessibilityService::class.java.declaredMethods.firstOrNull {
-            it.name.startsWith("dispatchPointerDrag") && it.parameterCount == 3
-        }
-        assertNotNull("The pointer needs a real held-contact dispatch path", method)
-        method!!.apply { isAccessible = true }.invoke(service, epoch, null, null)
+    @Test fun overlayMoveBetweenValidationAndDispatchCannotRedirectTap() {
+        val center = PointerCoordinateMapper.Point(.5f, .5f)
+        val other = PointerCoordinateMapper.Point(.85f, .85f)
+        val epoch = AirRuntime.actionEpoch
+        assertNull(service.checkedPointerTarget(epoch, center, other))
+        val target = requireNotNull(service.checkedPointerTarget(epoch, center, center))
+        service.updatePointer(other.x, other.y, true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(service.checkedPointerTarget(epoch, center, center))
+        service.dispatchPointerTap(epoch, target = target)
+        shadowOf(Looper.getMainLooper()).idle()
+        val bounds = android.graphics.RectF()
+        shadow.gesturesDispatched.single().description().getStroke(0).path.computeBounds(bounds, true)
+        assertEquals(target.point.x, bounds.left, 1f)
+        assertEquals(target.point.y, bounds.top, 1f)
     }
+
+    private fun beginPinchDrag(epoch: Long = AirRuntime.actionEpoch) = service.dispatchPointerDrag(epoch)
 
     private fun endPinchDrag(epoch: Long = AirRuntime.actionEpoch) {
         val method = AirAccessibilityService::class.java.declaredMethods.firstOrNull {

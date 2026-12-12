@@ -1650,6 +1650,31 @@ class CalibrationEngineIntegrationTest {
     @Test fun actualHeldPinchPicksUpMovesAndDropsWithoutExtraTap() =
         assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap()
 
+    @Test fun quickPinchInDragModeTapsOnceAtOriginalTarget() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val prefs = context.getSharedPreferences("aergis_mappings", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("pointer_dragging_enabled", true).commit()
+        try {
+            withMappedBackService { shadow ->
+                val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                val open = hand()
+                val closed = open.toMutableList().apply { this[4] = NormalizedLandmark.create(.56f, .65f, 0f) }
+                repeat(4) { publish(open, 1000L + it * 100L); looper.idle() }
+                val x = AirRuntime.pointerX
+                publish(closed, 1400L); looper.idle()
+                assertTrue(shadow.gesturesDispatched.isEmpty())
+                publish(open.map { NormalizedLandmark.create(it.x() + .04f, it.y(), it.z()) }, 1500L)
+                looper.idle()
+                assertEquals(x, AirRuntime.pointerX, .001f)
+                val tap = shadow.gesturesDispatched.single()
+                assertFalse(tap.description().getStroke(0).willContinue())
+                tap.callback()!!.onCompleted(tap.description())
+                publish(open, 1600L); looper.idle()
+                assertEquals(1, shadow.gesturesDispatched.size)
+            }
+        } finally { prefs.edit().remove("pointer_dragging_enabled").commit() }
+    }
+
     private fun assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap() {
         AirRuntime.resetActionDispatchTelemetry()
         val context = RuntimeEnvironment.getApplication() as Context
@@ -1663,22 +1688,25 @@ class CalibrationEngineIntegrationTest {
                 val closed = open.toMutableList().apply { this[4] = NormalizedLandmark.create(.56f, .65f, 0f) }
                 repeat(4) { publish(open, 1000L + it * 100L); looper.idle() }
                 publish(closed, 1400L); looper.idle()
+                publish(closed, 1500L); looper.idle()
+                assertTrue(shadow.gesturesDispatched.isEmpty())
+                publish(closed, 1600L); looper.idle()
                 val down = shadow.gesturesDispatched.single()
-                assertTrue("Confirmation must keep the native finger down", down.description().getStroke(0).willContinue())
+                assertTrue("Sustained contact must keep the native finger down", down.description().getStroke(0).willContinue())
                 down.callback()!!.onCompleted(down.description())
                 val moved = closed.map { NormalizedLandmark.create(it.x() + .04f, it.y(), it.z()) }
-                publish(moved, 1500L); looper.idle()
+                publish(moved, 1700L); looper.idle()
                 val move = shadow.gesturesDispatched.last()
                 assertEquals(2, shadow.gesturesDispatched.size)
                 assertTrue(move.description().getStroke(0).willContinue())
                 move.callback()!!.onCompleted(move.description())
-                publish(open.map { NormalizedLandmark.create(it.x() + .04f, it.y(), it.z()) }, 1600L); looper.idle()
+                publish(open.map { NormalizedLandmark.create(it.x() + .04f, it.y(), it.z()) }, 1800L); looper.idle()
                 val up = shadow.gesturesDispatched.last()
                 assertEquals(3, shadow.gesturesDispatched.size)
                 assertFalse("Separation ends the same touch", up.description().getStroke(0).willContinue())
                 up.callback()!!.onCompleted(up.description())
                 val droppedX = AirRuntime.pointerX
-                publish(open.map { NormalizedLandmark.create(it.x() + .04f, it.y(), it.z()) }, 1700L); looper.idle()
+                publish(open.map { NormalizedLandmark.create(it.x() + .04f, it.y(), it.z()) }, 1900L); looper.idle()
                 assertTrue("Aiming after drop must not snap back to the pickup anchor",
                     kotlin.math.abs(AirRuntime.pointerX - droppedX) < .01f)
                 assertEquals(1L, AirRuntime.state.value.actionDispatchTelemetry.completed)

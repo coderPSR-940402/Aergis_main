@@ -129,6 +129,47 @@ class PinchTapDeliveryTest {
         }
     }
 
+    @Test fun cadenceSweepSeparatesQuickReleaseFromContinuedContact() {
+        for (step in 16L..200L) {
+            for (hold in listOf(false, true)) {
+                val interpreter = approach()
+                interpreter.processFrame(pose(true), 94L)
+                val actions = mutableListOf<AirAction>()
+                for (age in 0L..500L step step) {
+                    val t = 94L + age
+                    if (age > 0) interpreter.processFrame(pose(if (hold) age <= 250 else age < 125), t)
+                    val action = interpreter.takePointerAction(t, true, true)
+                    if (action != AirAction.NONE) actions.add(action)
+                }
+                assertEquals("step=$step hold=$hold",
+                    listOf(if (hold) AirAction.POINTER_DRAG else AirAction.TAP), actions)
+            }
+        }
+    }
+
+    @Test fun refitOrGapCannotProveSustainedContact() {
+        for (tip in listOf(Point3D(.51f, .5f), Point3D(.55f, .5f, .1f))) {
+            val interpreter = approach()
+            interpreter.processFrame(pose(true), 94L)
+            assertTrue(interpreter.processFrame(pose(true).apply { this[4] = tip }, 194L)!!.isPinchPressed)
+            interpreter.processFrame(pose(true), 244L)
+            assertEquals(AirAction.NONE, interpreter.takePointerAction(244L, true, true))
+        }
+        val stalled = approach()
+        stalled.processFrame(pose(true), 94L)
+        stalled.processFrame(pose(true), 295L)
+        assertEquals(AirAction.NONE, stalled.takePointerAction(295L, true, true))
+    }
+
+    @Test fun blockedPickupCannotBecomeAReleaseClick() {
+        val interpreter = approach()
+        interpreter.processFrame(pose(true), 94L)
+        interpreter.processFrame(pose(true), 219L)
+        assertEquals(AirAction.NONE, interpreter.takePointerAction(219L, false, true))
+        interpreter.processFrame(pose(false), 250L)
+        assertEquals(AirAction.NONE, interpreter.takePointerAction(250L, true, true))
+    }
+
     private fun approach() = GestureInterpreter().also {
         it.processFrame(pose(false), 1L)
         it.processFrame(pose(true), 34L)

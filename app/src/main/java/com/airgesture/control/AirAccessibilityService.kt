@@ -55,7 +55,7 @@ class AirAccessibilityService : AccessibilityService() {
     private data class PointerUpdate(val x: Float, val y: Float, val visible: Boolean,
         val clicking: Boolean, val epoch: Long)
     @Volatile private var pendingPointer = PointerUpdate(0f, 0f, false, false, 0L)
-    private data class VisibleHotspot(val point: PointerCoordinateMapper.Point, val epoch: Long)
+    internal data class VisibleHotspot(val point: PointerCoordinateMapper.Point, val epoch: Long, val generation: Long)
     @Volatile private var visibleHotspot: VisibleHotspot? = null
     private var pointerOverlay: PointerOverlay? = null
     private var trackingMirror: TrackingMirrorOverlay? = null
@@ -269,7 +269,7 @@ class AirAccessibilityService : AccessibilityService() {
             // Attachment can finish after the first update. Publish only once the
             // overlay actually applies the position, including that delayed layout.
             visibleHotspot = applied?.takeIf { pending.epoch == AirRuntime.actionEpoch }
-                ?.let { VisibleHotspot(it, pending.epoch) }
+                ?.let { VisibleHotspot(it, pending.epoch, pointerCommandGeneration.get()) }
             if (precisionDragActive && !pinchDragReleaseRequested && applied != null && pending.epoch == AirRuntime.actionEpoch)
                 precisionDrag.update(applied, true, pending.epoch, SystemClock.uptimeMillis())
         }
@@ -310,14 +310,14 @@ class AirAccessibilityService : AccessibilityService() {
         (!AirRuntime.pointerEnabled && isActionAllowed(AirAction.SELECT_ITEM, origin = ActionOrigin.POINTER))
 
     internal fun dispatchPointerTap(expectedEpoch: Long = AirRuntime.actionEpoch, sourceDeadlineMs: Long? = null,
-        contactEvidence: PointerTapContactEvidence? = null) =
+        contactEvidence: PointerTapContactEvidence? = null, target: VisibleHotspot? = null) =
         dispatch(AirAction.TAP, origin = ActionOrigin.POINTER, expectedEpoch = expectedEpoch,
-            sourceDeadlineMs = sourceDeadlineMs, pointerTapContact = contactEvidence)
+            sourceDeadlineMs = sourceDeadlineMs, pointerTapContact = contactEvidence, checkedTarget = target)
 
     internal fun dispatchPointerDrag(expectedEpoch: Long = AirRuntime.actionEpoch, sourceDeadlineMs: Long? = null,
-        contactEvidence: PointerTapContactEvidence? = null) =
+        contactEvidence: PointerTapContactEvidence? = null, target: VisibleHotspot? = null) =
         dispatch(AirAction.POINTER_DRAG, origin = ActionOrigin.POINTER, expectedEpoch = expectedEpoch,
-            sourceDeadlineMs = sourceDeadlineMs, pointerTapContact = contactEvidence)
+            sourceDeadlineMs = sourceDeadlineMs, pointerTapContact = contactEvidence, checkedTarget = target)
 
     internal fun releasePointerDrag(expectedEpoch: Long = AirRuntime.actionEpoch) {
         if (expectedEpoch != AirRuntime.actionEpoch) return
@@ -340,16 +340,27 @@ class AirAccessibilityService : AccessibilityService() {
 
     /** Check the applied, epoch-matching hotspot rather than an asynchronously queued position. */
     internal fun isVisibleTapTargetReady(expectedEpoch: Long, normalizedX: Float, normalizedY: Float): Boolean {
-        val applied = visibleHotspot ?: return false
+        val point = PointerCoordinateMapper.Point(normalizedX, normalizedY)
+        return checkedPointerTarget(expectedEpoch, point, point) != null
+    }
+
+    // Compare both positions to one applied pixel target. The overlay can move
+    // concurrently between recognition, feedback publication and dispatch.
+    internal fun checkedPointerTarget(expectedEpoch: Long, anchor: PointerCoordinateMapper.Point,
+        current: PointerCoordinateMapper.Point): VisibleHotspot? {
+        val applied = visibleHotspot ?: return null
         val pending = pendingPointer
         if (applied.epoch != expectedEpoch || pending.epoch != expectedEpoch || !pending.visible ||
             AirRuntime.actionEpoch != expectedEpoch || !AirRuntime.pointerEnabled ||
-            AirRuntime.controlMode != ControlMode.ARMED ||
-            !normalizedX.isFinite() || !normalizedY.isFinite()) return false
-        val intended = screenSize().map(normalizedX, normalizedY)
-        // Small tolerance for subpixel layout and cursor jitter, not a new target.
+            AirRuntime.controlMode != ControlMode.ARMED) return null
+        val screen = screenSize()
         val maxDistancePx = 8f * resources.displayMetrics.density
-        return kotlin.math.hypot(applied.point.x - intended.x, applied.point.y - intended.y) <= maxDistancePx
+        fun matches(point: PointerCoordinateMapper.Point): Boolean {
+            if (!point.x.isFinite() || !point.y.isFinite()) return false
+            val intended = screen.map(point.x, point.y)
+            return kotlin.math.hypot(applied.point.x - intended.x, applied.point.y - intended.y) <= maxDistancePx
+        }
+        return applied.takeIf { matches(anchor) && matches(current) }
     }
 
     fun dispatch(action: AirAction, tuning: GestureTuning = GestureTuning(),
@@ -373,12 +384,13 @@ class AirAccessibilityService : AccessibilityService() {
 
     private fun dispatch(action: AirAction, tuning: GestureTuning = GestureTuning(), origin: ActionOrigin,
         expectedEpoch: Long, sourceDeadlineMs: Long?, pointerTapContact: PointerTapContactEvidence? = null,
-        protectTouchOwnership: Boolean = false, scanConfirmation: ScanConfirmation? = null) {
+        protectTouchOwnership: Boolean = false, scanConfirmation: ScanConfirmation? = null,
+        checkedTarget: VisibleHotspot? = null) {
         val settings = tuning.bounded()
         if (action == AirAction.NONE) return
         val feedbackId = AirRuntime.beginActionFeedback(action)
         fun recordOutcome(outcome: ActionDispatchOutcome) = AirRuntime.recordActionFeedback(outcome, feedbackId)
-        val requestedHotspot = visibleHotspot
+        val requestedHotspot = checkedTarget ?: visibleHotspot
         val requestedSearch = if (action == AirAction.SELECT_ITEM) AppSearchActivity.active.get() else null
         val requestedSearchSelection = requestedSearch?.selectionRevision
         val requestedSelection = if (action.confirmsScreenTarget && requestedSearch == null)
@@ -413,7 +425,7 @@ class AirAccessibilityService : AccessibilityService() {
             return
         }
         val dispatchEpoch = expectedEpoch
-        val pointerGeneration = pointerCommandGeneration.get()
+        val pointerGeneration = checkedTarget?.generation ?: pointerCommandGeneration.get()
         // Gesture recognition runs off the main thread. Snapshot the target now;
         // otherwise a queued click can land wherever the cursor moved later.
         val display = screenSize()

@@ -34,6 +34,7 @@ class GestureInterpreter(
     // A confirmation is a one-shot event. Keep it briefly if the actual visible
     // pointer hotspot was not dispatchable in the confirmation frame.
     private var pendingTapAt: Long? = null
+    private var pickupQualified = false
     private var lastEvidenceAt: Long? = null
 
     val hasPendingTap: Boolean get() = pendingTapAt != null
@@ -51,6 +52,23 @@ class GestureInterpreter(
         if (!targetDispatchable) return false
         pendingTapAt = null
         return true
+    }
+
+    internal fun takePointerAction(timestampMs: Long, targetReady: Boolean, holdToDrag: Boolean): AirAction {
+        if (!hasPendingTap) return AirAction.NONE
+        // Once a hold qualifies, losing the hotspot must never convert it to a click.
+        if (holdToDrag && clickStateMachine.dragReady) pickupQualified = true
+        val action = when {
+            pickupQualified && (!holdToDrag || !clickStateMachine.dragReady) -> {
+                pendingTapAt = null
+                return AirAction.NONE
+            }
+            !holdToDrag -> AirAction.TAP
+            clickStateMachine.dragReady -> AirAction.POINTER_DRAG
+            clickStateMachine.isPointerLocked -> return AirAction.NONE
+            else -> AirAction.TAP
+        }
+        return if (takePendingTap(timestampMs, targetReady)) action else AirAction.NONE
     }
 
     fun interpret(signal: GestureSignal): GestureDecision {
@@ -108,8 +126,10 @@ class GestureInterpreter(
         }
         val depthSeparation = validator.calculateNormalizedFingerDepthDistance(landmarks, aspectRatio, depthScale)
         val clickState = clickStateMachine.processFrame(dNorm, timestampMs, depthSeparation)
-        if (clickState) pendingTapAt = timestampMs
-        else if (pendingTapAt?.let { timestampMs < it || timestampMs - it > PENDING_TAP_MAX_MS } == true) {
+        if (clickState) {
+            pendingTapAt = timestampMs
+            pickupQualified = false
+        } else if (pendingTapAt?.let { timestampMs < it || timestampMs - it > PENDING_TAP_MAX_MS } == true) {
             // Keep a previously CONFIRMED click across an ordinary release, never
             // across invalid evidence, a timestamp discontinuity, or the delivery budget.
             pendingTapAt = null
