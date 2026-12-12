@@ -888,23 +888,20 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 clearPendingTapContact()
             }
             val pendingTarget = pendingTapTarget
-            val appliedTargetReady = touchAllowed && targetTrusted && pendingTarget != null &&
-                // Require both the original contact anchor and the current visible
-                // pointer to agree with the already-applied hotspot. A moved cursor
-                // cannot turn a delayed tap into an unrelated target activation.
-                tapService?.isVisibleTapTargetReady(pointerEpoch, pendingTarget.x, pendingTarget.y) == true &&
-                tapService.isVisibleTapTargetReady(pointerEpoch, stabilized.x, stabilized.y)
-            if (touchAllowed && interpreter.takePendingTap(timestamp, appliedTargetReady && (!dragMode || processed.isPinchPressed))) {
+            val target = if (touchAllowed && targetTrusted && pendingTarget != null)
+                tapService?.checkedPointerTarget(pointerEpoch, pendingTarget, stabilized) else null
+            val pointerAction = interpreter.takePointerAction(timestamp, target != null, dragMode)
+            if (pointerAction != AirAction.NONE && target != null && tapService != null) {
                 pointerTouchSubmitted = true
                 pendingTapTarget = null
                 val contactEvidence = pendingTapContact
                 pendingTapContact = null
                 // The visible hotspot, not just the raw camera estimate, is the
                 // coordinate source snapshotted by the accessibility dispatcher.
-                if (dragMode) {
+                if (pointerAction == AirAction.POINTER_DRAG) {
                     pinchDragRequested = true
-                    tapService?.dispatchPointerDrag(pointerEpoch, pointerTapDeadlineMs, contactEvidence)
-                } else tapService?.dispatchPointerTap(pointerEpoch, pointerTapDeadlineMs, contactEvidence)
+                    tapService.dispatchPointerDrag(pointerEpoch, pointerTapDeadlineMs, contactEvidence, target)
+                } else tapService.dispatchPointerTap(pointerEpoch, pointerTapDeadlineMs, contactEvidence, target)
             }
 
             // Held movement continues the existing stroke through the applied hotspot.

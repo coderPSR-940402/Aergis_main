@@ -19,6 +19,19 @@ class ClickHysteresisStateMachine(
     private var lastClickAt: Long? = null
     private var lastTimestampMs: Long? = null
 
+    private var heldSince: Long? = null
+    internal val dragReady: Boolean
+        get() = heldSince?.let { lastTimestampMs!! - it >= DRAG_HOLD_MS } == true
+
+    // Only the original, uninterrupted contact can bridge a slow decision frame.
+    internal fun awaitingHoldDecision(confirmedAt: Long): Boolean =
+        heldSince == confirmedAt && !dragReady
+
+    internal fun resolvesHoldAfter(previousMs: Long): Boolean {
+        val now = lastTimestampMs ?: return false
+        return now - previousMs in 1L..MAX_HOLD_SAMPLE_MS && (observedOpen || dragReady)
+    }
+
     val isPointerLocked: Boolean
         get() = currentState == State.ENGAGING || currentState == State.CLICKED
 
@@ -33,6 +46,7 @@ class ClickHysteresisStateMachine(
         val coolingDown = lastClickAt?.let { timestampMs - it < refractoryPeriodMs } ?: false
 
         if (dNorm >= releaseThreshold) {
+            heldSince = null
             // Release is evidence for the next occurrence, never an output command.
             observedOpen = true
             contactSince = null
@@ -41,14 +55,24 @@ class ClickHysteresisStateMachine(
             currentState = if (coolingDown) State.REFRACTORY else State.IDLE
             return false
         }
-        if (currentState == State.CLICKED) return false
+        val spatialDistance = hypot(dNorm, depthSeparation)
+        if (currentState == State.CLICKED) {
+            // CLICKED stays latched through refits to prevent duplicate taps. Only
+            // uninterrupted positive contact evidence can authorize a pickup.
+            heldSince = when {
+                dNorm >= engageThreshold || spatialDistance >= releaseThreshold -> null
+                previous == null || timestampMs - previous > MAX_HOLD_SAMPLE_MS -> timestampMs
+                else -> heldSince ?: timestampMs
+            }
+            return false
+        }
         if (!observedOpen || coolingDown) return false
 
         // Projection can hide separation when the hand tilts. Use the existing
         // clearly-open boundary to veto spatially separated contact, tolerating the
         // smaller inferred-z discrepancies seen at visible contact. A depth refit
         // never rearms a consumed click or supplies projected opening evidence.
-        if (hypot(dNorm, depthSeparation) >= releaseThreshold) {
+        if (spatialDistance >= releaseThreshold) {
             currentState = State.IDLE
             contactSince = null
             lastContactAt = null
@@ -81,6 +105,7 @@ class ClickHysteresisStateMachine(
 
         currentState = State.CLICKED
         observedOpen = false
+        heldSince = timestampMs
         lastClickAt = timestampMs
         return true
     }
@@ -92,12 +117,16 @@ class ClickHysteresisStateMachine(
         observedOpen = false
         contactSince = null
         lastContactAt = null
+        heldSince = null
         lastClickAt = null
         lastTimestampMs = null
         contactSampleIntervalMs = 0L
     }
 
     private companion object {
+        // Half the pending action budget leaves room for camera frame quantization.
+        const val DRAG_HOLD_MS = 125L
+        const val MAX_HOLD_SAMPLE_MS = 200L
         const val MAX_GAP_MS = 350L
         // The recorded interruption spans 233 ms of sensor time (two band samples).
         const val CONTACT_TOLERANCE_MS = 250L

@@ -155,8 +155,12 @@ pinch activation uses the highlighted selection rather than stale coordinates.
 Both channels still require armed control and an allowed foreground context.
 
 The detector requires observed opening before contact, contact confirmation and
-separation before another click. The cursor anchors around contact. Pointer
-travel or held pinch contact does not automatically start scrolling or dragging.
+separation before another click. The cursor anchors around contact. By default,
+a confirmed pinch taps immediately, even if you keep your fingertips together.
+With **Hold to drag** enabled, separate after a quick pinch to tap. For a drag,
+keep thumb and middle fingertips together until pickup, then move and separate
+to drop. [Timing and verification notes](docs/pinch-intent.md) cover slow cameras
+and lost tracking.
 Mapped classifier commands are suppressed during pointer pinch evidence; a
 consumed occurrence needs genuine neutral evidence before it can fire again.
 
@@ -186,8 +190,8 @@ positions beyond the observed target. **CURRENT**, **VC49** and **CLASSIC** rema
 in Testing Tools for comparison.
 
 Pinch and pose distances account for the upright camera image's aspect ratio.
-Ordinary pointer movement cannot arm a precision drag; the mapped drag command
-starts and releases it. Disabling the pointer blocks late coordinate touch
+Ordinary pointer movement cannot arm a precision drag. The mapped drag command
+works independently of **Hold to drag**. Disabling the pointer blocks late coordinate touch
 dispatch and native drag continuation.
 
 Synthetic 15/30/60 fps replays show 21–27% less stationary jitter and 80–95% less
