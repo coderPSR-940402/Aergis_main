@@ -1,5 +1,29 @@
 # Aergis Evidence Ledger and Decision Log
 
+## 2026-12-14 — pinch intent integration and current build reference
+
+`main` and `baseline-successful-apk` resolve to
+`e423926325597138ff756483fa7159dbe8a3877a`. Aergis CI
+[run 48967880153](https://github.com/coderPSR-940402/Aergis_main/actions/runs/48967880153)
+completed successfully on 2026-12-12, including unit tests, Android lint, debug
+and minified release APK assembly and verification, signing smoke test, checksums,
+and the baseline-reference update. CodeQL
+[run 49351481112](https://github.com/coderPSR-940402/Aergis_main/actions/runs/49351481112)
+also completed successfully for this commit on 2026-12-14.
+
+Merged PR #123 distinguishes an ordinary confirmed pinch tap from a sustained
+Hold to drag pickup, resolves qualifying decisions across irregular camera
+intervals, rejects invalid depth evidence and preserves the verified visible
+hotspot through dispatch. Focused regression tests cover quick release, held
+contact, irregular cadence, blocked pickup and overlay movement. These are CI
+and replay results, not physical-device acceptance.
+
+No new exact-APK device acceptance is recorded for this commit. The latest
+located explicit acceptance remains the historical CI #50 association below;
+the installed APK checksum was not supplied, so its binary identity remains
+unknown. Do not treat either current CI success or synthetic replay results as
+device confirmation or as promotion of the functional baseline.
+
 ## 2026-11-17 — fingertip-only image tracking continuation
 
 Resolved CI build reference: `dfc053303497755e4dd38add447f79fe7e5c77ca`.

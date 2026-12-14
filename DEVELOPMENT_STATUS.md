@@ -1,6 +1,6 @@
 # Development Status
 
-_Last refreshed: 2026-11-15 (documentation and artifact-verification follow-up; no new device acceptance)._
+_Last refreshed: 2026-12-14 (December pinch-intent integration and CI evidence; no new device acceptance)._
 
 ## Source of truth
 
@@ -20,6 +20,23 @@ _Last refreshed: 2026-11-15 (documentation and artifact-verification follow-up; 
 - Accessibility global actions, bounded touch injection, foreground-safety checks, and action epochs.
 - Guided calibration, persisted mappings/settings, diagnostics/replay tooling, and local evidence export.
 - Debug and minified release APK production in GitHub Actions with package/model/signing/checksum verification.
+
+## Current verified source and device boundary
+
+- `main` and `baseline-successful-apk` resolve to
+  `e423926325597138ff756483fa7159dbe8a3877a`.
+- Aergis CI [run 48967880153](https://github.com/coderPSR-940402/Aergis_main/actions/runs/48967880153)
+  passed the unit, lint, APK build/verification, signing-smoke and checksum gates
+  and advanced the build reference. CodeQL
+  [run 49351481112](https://github.com/coderPSR-940402/Aergis_main/actions/runs/49351481112)
+  passed on the same commit.
+- Merged PR #123 separates immediate pinch taps from sustained Hold to drag,
+  handles qualifying evidence across irregular frame cadence and preserves the
+  verified visible hotspot through dispatch. The merged behavior has CI and
+  deterministic regression evidence, not physical-device acceptance.
+- No exact-APK device acceptance is recorded for the current source. The latest
+  located explicit acceptance remains the historical CI #50 association; the
+  installed APK checksum was not supplied, so binary identity is unknown.
 
 ## November 2026 stabilization pass
 
