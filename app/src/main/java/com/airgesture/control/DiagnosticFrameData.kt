@@ -17,8 +17,9 @@ internal object DiagnosticFrameData {
         } } ?: emptyList()
 
     fun encode(context: Context, image: RgbaFrameData, result: GestureRecognizerResult?, timestamp: Long,
-        inferenceMs: Long?, trace: JSONObject?, error: String?): JSONObject {
-        val state = AirRuntime.state.value
+        inferenceMs: Long?, trace: JSONObject?, error: String?,
+        state: AirRuntimeState = AirRuntime.state.value, testing: TestingState = TestingTools.state.value,
+        continuous: Boolean = false): JSONObject {
         val rotation = image.rotationDegrees
         val hands = JSONArray()
         result?.landmarks()?.forEachIndexed { index, landmarks ->
@@ -44,7 +45,7 @@ internal object DiagnosticFrameData {
                 .put("palmWidth", number(it.normalizedPalmWidth)).put("indexBoneRatio", number(it.indexBoneToPalmRatio))
                 .put("fingertipRatio", number(it.fingertipToPalmRatio))
         }
-        val calibration = PointerCalibrationStore(context).activeProfile(state.handPreference,
+        val calibration = if (continuous) null else PointerCalibrationStore(context).activeProfile(state.handPreference,
             context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE, state.pointerAnchor)
         val vision = state.visionTelemetry
         val actions = state.actionDispatchTelemetry
@@ -53,13 +54,23 @@ internal object DiagnosticFrameData {
             .put("width", image.width).put("height", image.height).put("rotation", rotation)
             .put("cropRect", image.cropRect).put("imageCoordinates", "upright + horizontal mirror; full frame, no crop")
             .put("hands", hands).put("reason", when { error != null -> "INFERENCE_ERROR"; result == null -> "MODEL_WAIT"; else -> state.pointerFeedback.name })
-            .put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("filterMode", TestingTools.state.value.filterMode.name).put("testSegment", TestingTools.state.value.segment.name)
+            .put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("filterMode", testing.filterMode.name).put("testSegment", testing.segment.name)
             .put("error", error ?: JSONObject.NULL).put("pointer", pointer(state.pointer)).put("rawUprightTip", pointer(state.rawPointer))
             .put("pointerAnchor", state.pointerAnchor.name).put("handPreference", state.handPreference.name).put("controlMode", state.controlMode.name)
             .put("pointerEnabled", state.pointerEnabled).put("gesturesEnabled", state.gesturesEnabled).put("pointerClickingEnabled", state.pointerClickingEnabled)
             .put("foregroundSafety", state.foregroundContext.safety.name).put("safetyReason", state.foregroundContext.reason)
             .put("pose", pose ?: JSONObject.NULL).put("actionEpoch", state.actionEpoch)
-            .put("calibration", calibration?.let(PointerCalibrationProfileCodec::encode) ?: "Default linear full-frame mapping")
+            .apply {
+                if (!continuous) put("calibration", calibration?.let(PointerCalibrationProfileCodec::encode)
+                    ?: "Default linear full-frame mapping")
+                else {
+                    remove("testSegment")
+                    // Runtime snapshots may reflect coasting. Only frame-local tip/comparison are measurements.
+                    put("runtimePointer", remove("pointer"))
+                    remove("rawUprightTip")
+                    if (result == null || hands.length() == 0) remove("pose")
+                }
+            }
             .put("vision", JSONObject().put("accepted", vision.acceptedResults).put("rejected", vision.rejectedResults)
                 .put("lastRejection", vision.lastRejectionReason ?: JSONObject.NULL))
             .put("actions", JSONObject().put("completed", actions.completed).put("cancelled", actions.cancelled)

@@ -1,4 +1,91 @@
-# Tracking mirror and camera lifetime repair
+# Continuous Diagnostics in Tracking Mirror
+
+The local feature branch started from main and the GitHub CI comparison ref
+`baseline-successful-apk` at `e423926325597138ff756483fa7159dbe8a3877a`.
+The evidence ledger separately records owner acceptance associated with CI 50.
+The identity of phone build 532 remains unknown.
+
+Keep Aergis visible with the camera running. Open Tracking Mirror and tap
+**Start Diagnostics**. Leave control and binding settings as desired. Use the
+target below the image to observe a real response. It changes its text on down,
+hold (500 ms), release or cancel and moves a dot on drag. This is a touch
+callback surface. A physical tap can also reach it. No event is injected by
+the diagnostic code. Tap **Stop Diagnostics**, then Replay or Export. Tap
+the saved status with the down arrow to revisit an earlier session.
+Sharing is explicit. Uninstall or clearing app storage removes private data.
+
+## Evidence contract v1
+
+* Extract the ZIP and read report.txt. Open replay.html in a current Chromium
+  browser and choose the extracted camera.mkv and timeline.jsonl together.
+  The in-app viewer opens them automatically. Pause, step or scrub. Review
+  unannotated footage first. Toggle landmarks and expand the exact trace.
+  Events within 250 ms are context only. Verify target callbacks against
+  requested pixel coordinates, touch times and actual movement. A platform
+  completion cannot verify an external app reaction. No footage-based
+  classifier runs. Unclear or out-of-view attempts remain inconclusive.
+* Timeline rows use kind and ms. Order by ms rather than line number. The
+  origin is elapsedRealtimeOriginMs. Sensor REALTIME timestamps are floored
+  to milliseconds (under 1 ms quantization). Otherwise use analyzer arrival
+  as PTS. Sensor offset spread measures jitter only. Absolute exposure delay
+  remains unknown. Source sensorNs is a decimal string. frameId pairs that
+  value and analyzer arrival, independent of clock offset. requestId joins
+  action requests and outcomes where available. Legacy timestampMs and
+  eventUptimeMs are uptime, resultTimestampMs uses the model sample clock.
+  A video row gives the JPEG byte offset and size. No result is carried
+  forward. Missing analysis means the frame had no analysis trace, which
+  may also reflect dropped telemetry. A no-hand result requires inference_end.
+* Surface H.264 VideoCapture could offload encoding and record independently
+  of CameraX analysis, but requires another supported stream combination and
+  introduces encoder PTS calibration, possible FPS renegotiation and container
+  finalization risk. A byte-buffer AVC encoder adds color conversion and
+  codec-specific buffering. This implementation keeps CameraX RGBA and
+  KEEP_ONLY_LATEST unchanged. It tees the owned packed copy before pending
+  inference replacement. The analyzer performs one extra copy into one of
+  three independent leases. The writer rotates, mirrors and JPEG-encodes each
+  image, then writes an independent Matroska cluster. This trades space for
+  exact per-image joins and recovery. CameraX can still lose exposures before
+  ingress. Sensor and footage gaps are indicators, never a count of unseen
+  attempts. Sustained A54 coverage is unverified.
+* Private files live in files/continuous/UUID. 512 pending entries, three
+  pixel buffers (8 MiB each maximum), 10 minutes or 256 MiB raw, checked at
+  250 ms intervals with room for export plus 48 MiB. Allow for queued work
+  at cutoff and the second copy in the ZIP. Previous runs are preserved.
+  Missing ZIP on restart triggers re-export from the flushed prefix. A torn
+  tail can be lost. Rotation ends the run. Background, screen lock, mirror
+  close and camera stop finalize partial runs. The legacy Testing Tools
+  library and JPEG session format are independent.
+
+## Verification and A54 gate
+
+Run `bash gradlew testDebugUnitTest --tests '*ContinuousDiagnosticsTest'`
+then `python3 tools/check_continuous_fixture.py` with FFmpeg installed.
+The generated fixture has synthetic opposing fingertips, empty primary model
+results, one unprocessed frame and a deliberate 132 ms gap. This isolates
+capture, timing and replay. It cannot establish real hand visibility on A54.
+
+Predeclared A54 budget for matched off/on runs with the mirror open, fixed
+lighting, same camera, build, orientation, bindings and thermal conditions:
+
+* Aim for 30 fps or better. Require at least 29 effective fps, no gaps over
+  50 ms, zero recorder drops and at most 5% analyzer cadence loss.
+* Allow at most 10 ms p95 increase for camera-to-applied-hotspot and
+  camera-to-action-request, and 100 ms absolute p95 to pointer decision.
+  Treat absent or uncalibrated samples as inconclusive. Compare PSS, Java
+  heap, footage and timeline bytes/minute. Record sample counts and check
+  camera timestamps separately from callback times.
+* Run 60 seconds off, then on. Include idle/no hand, ten quick attempts,
+  edges, ordinary taps, sustained drag and fingertip loss. Use the same
+  system profiler for both performance runs. Count attempts independently
+  from clean footage. Have a blind reviewer locate a normal pinch, a visible
+  unaccepted pinch and a drag from the ZIP alone. Record the last observed
+  stage, its timestamp and any target change. If no unaccepted pinch is
+  visible, mark it NOT EXERCISED or INCONCLUSIVE. Repeat with a forced
+  interruption and reopen the mirror to recover. No device gate is claimed.
+
+---
+
+# Historical notes on Tracking mirror and camera lifetime repair
 
 Reference: `baseline-successful-apk` resolved from GitHub on 2026-10-08 to
 `4f3147cc68341be456e8c47b5794699edade5f9a`. This records the reference used for
@@ -39,7 +126,7 @@ another camera callback.
   phase, cursor position and action eligibility.
 - Drag the header, use +/− to expand/shrink, and × to hide. The whole camera
   frame is fitted without cropping. The mirror itself does not arm controls.
-- Recording remains explicit and local: all eligible analyzed-frame telemetry
+- Legacy Testing Tools recording remains explicit and local: all eligible analyzed-frame telemetry
   and camera samples up to 2 fps, not full-rate video. JPEGs now retain up to
   960 pixels on their longest edge at quality 90. Each sample is paired with
   timestamped landmarks/geometry in `frames.jsonl`; raw JPEGs are not annotated.

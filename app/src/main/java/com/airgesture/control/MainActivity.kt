@@ -57,7 +57,21 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ContinuousDiagnostics.active) ContinuousDiagnostics.event("touch", org.json.JSONObject()
+            .put("phase", android.view.MotionEvent.actionToString(ev.actionMasked))
+            .put("eventUptimeMs", ev.eventTime).put("x", ev.rawX).put("y", ev.rawY))
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ContinuousDiagnostics.foreground = true
+    }
+
     override fun onStop() {
+        ContinuousDiagnostics.foreground = false
+        ContinuousDiagnostics.stop(if (isChangingConfigurations) "rotation" else "background")
         AergisDevLoop.checkpoint()
         super.onStop()
     }
@@ -150,6 +164,7 @@ class MainActivity : ComponentActivity() {
         pendingZip = savedInstanceState?.getString("testing_pending_zip")?.let(::File)
         refreshSettings()
         TestingTools.restoreLatest(this)
+        ContinuousDiagnostics.recover(this)
         handleLaunchIntent(intent)
         setContent { AirGestureScreen() }
     }

@@ -38,6 +38,9 @@ class GestureInterpreter(
     private var verifiedHoldAt: Long? = null
     private var lastEvidenceAt: Long? = null
 
+    internal fun diagnosticState() = clickStateMachine.diagnosticState()
+        .put("pendingAt", pendingTapAt).put("pendingLimitMs", PENDING_TAP_MAX_MS)
+
     val hasPendingTap: Boolean get() = pendingTapAt != null
 
     /** A confirmed contact is a one-shot tap even if it is released before the overlay catches up.

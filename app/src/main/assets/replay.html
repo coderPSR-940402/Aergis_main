@@ -1,0 +1,154 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aergis · Evidence replay</title>
+<style>
+body{background:#101a25;color:#eaf5ff;font:15px/1.45 system-ui;margin:12px auto;padding:0 12px;max-width:900px}
+button,select{background:#274153;color:white;padding:10px;border:0;border-radius:8px;max-width:100%}
+button{min-width:44px} canvas{display:block;margin:auto;max-width:100%;height:40vh;object-fit:contain}
+input[type=range]{width:100%;accent-color:#6ae0db} #stage{color:#ffce91}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#screen{background:#050b12} #events{max-height:9em;overflow:auto;color:#83ede4}
+</style>
+<div id="picker">Choose camera.mkv and timeline.jsonl together from the extracted ZIP
+<input type="file" multiple id="files"></div>
+<div id="screen"><canvas id="canvas"></canvas></div>
+<input id="seek" type="range" min="0" value="0" step="1" aria-label="Session milliseconds">
+<button id="prev">◀</button> <button id="play">Play</button> <button id="next">▶</button>
+<label><input type="checkbox" id="marks">Landmarks</label>
+<div id="stage">Waiting for evidence</div>
+<div id="state"></div>
+<select id="jump" aria-label="Jump to event"><option>Jump to event…</option></select>
+<pre id="events"></pre>
+<details><summary>Exact frame trace</summary><pre id="trace"></pre></details>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const canvas=$('canvas'), ctx=canvas.getContext('2d'), seek=$('seek')
+let video, frames=[], rows=new Map(), actions=[], index=0, playing=false, epoch=0, generation=0
+function group(id) {
+  if(!rows.has(id)) rows.set(id,{})
+  return rows.get(id)
+}
+function read(line) {
+  if(!line)return
+  let r
+  try { r=JSON.parse(line) } catch { $('stage').textContent='Damaged timeline'; return }
+  const {kind,ms,frameId}=r
+  seek.max=Math.max(+seek.max,ms)
+  if(kind==='video'){
+    frames.push(r)
+    const g=group(frameId)
+    if(g.ingress)g.ingress.ptsMs=ms
+  }
+  else if(frameId) {
+    const g=group(frameId)
+    if(kind==='decision') {
+      const {classifier,comparison,contact,pointerAction,gate,hands,pointerRejection,pointerInteraction,selectedHandIndex,
+        freshness,commandsAllowed,pointerTouchAllowed,targetReady,owner,timing,error}=r
+      g.decision={classifier,comparison,contact,pointerAction,gate,pointerRejection,pointerInteraction,selectedHandIndex,
+        freshness,commandsAllowed,pointerTouchAllowed,targetReady,owner,timing,error,
+        hands:hands.map(h=>h.uprightLandmarks)}
+    } else g[kind]=r
+  }
+  if(['target','action_requested','action_outcome','platform_dispatch','stroke_requested','frame_skipped','capture_failed','stop','hotspot_callback','touch'].includes(kind))actions.push(r)
+}
+async function load(stream) {
+  seek.max=0
+  const reader=stream.pipeThrough(new TextDecoderStream()).getReader()
+  let tail=''
+  while(true){
+    const {value,done}=await reader.read()
+    if(done)break
+    const lines=(tail+value).split('\n')
+    tail=lines.pop()
+    lines.forEach(read)
+  }
+  read(tail)
+  if(!frames.length)throw Error('Incomplete · no camera footage')
+  actions.sort((a,b)=>a.ms-b.ms)
+  for(const e of actions)if(!['hotspot_callback','touch'].includes(e.kind)&&e.phase!=='MOVE'){
+    const source=rows.get(e.frameId)?.ingress
+    const opt=new Option(describe(e),source?.ptsMs??e.ms)
+    $('jump').add(opt)
+  }
+  if(video)$('picker').hidden=true
+  show(frames[0].ms)
+}
+function describe(e){
+  return [e.ms+'ms',e.kind,e.requestId?'#'+e.requestId:'',e.phase,e.ui,e.action,e.outcome,e.reason,
+    e.kind==='platform_dispatch'?(e.accepted?'submitted':'rejected'):'',
+    e.kind==='hotspot_callback'?(e.visible?'at '+Math.round(e.x)+','+Math.round(e.y):'hidden'):'',
+    e.outcome?'· effect unverified':''].filter(Boolean).join(' ')
+}
+function show(t) {
+  seek.value=t
+  while(index>0&&frames[index].ms>t)index--
+  while(index+1<frames.length&&frames[index+1].ms<=t)index++
+  const f=frames[index], g=rows.get(f.frameId)||{}, d=g.decision, inf=g.inference_end
+  const gap=t<f.ms||t-f.ms>50
+  const status=g.analysis_end?.fault||g.analysis_end?.rejection||
+    (inf?(inf.handsDetected?inf.handsDetected+' hand(s)':'No hand detected'):
+     g.inference_start?'Inference unresolved':g.analysis?'Not processed':'Frame not analyzed / trace absent')
+  const request=g.action_requested
+  const outcome=request&&actions.find(e=>e.kind==='action_outcome'&&e.requestId===request.requestId&&e.outcome!=='SUBMITTED')
+  $('stage').textContent=t+'ms · '+(gap?'Recording gap':status+' · '+(request?request.action+' #'+request.requestId+' · '+(outcome?.outcome||'outcome unknown'):'No action requested in trace'))
+  const p=d?.comparison?.mappedTip
+  $('state').textContent=gap?'':[
+    d?.contact?.phase,d?.gate,d?.classifier?.gesture,d?.classifier?.phase,d?.pointerRejection,d?.pointerInteraction,
+    p?'Mapped '+p.x.toFixed(3)+', '+p.y.toFixed(3):'',
+    g.ingress?.clock==='arrival'?'Exposure offset unknown':'',
+    frames[index+1]?.ms-f.ms>50?'Gap follows':''].filter(Boolean).join(' · ')
+  $('trace').textContent=gap?'Unmatched':JSON.stringify(g,null,2)
+  $('events').textContent='Nearby callbacks and events (±250ms, time only)\n'+actions.filter(e=>
+    Math.abs(e.ms-t)<=250||request&&request.requestId===e.requestId).map(describe).join('\n')
+  const ticket=++generation
+  if(gap){ctx.clearRect(0,0,canvas.width,canvas.height);return}
+  canvas.style.visibility='hidden'
+  const img=new Image()
+  const src=video?URL.createObjectURL(video.slice(f.offset,f.offset+f.size,'image/jpeg')):
+    '/frame?o='+f.offset+'&s='+f.size
+  img.onload=()=>{
+    if(video)URL.revokeObjectURL(src)
+    if(ticket!==generation)return
+    canvas.style.visibility='visible'
+    canvas.width=img.width; canvas.height=img.height; ctx.drawImage(img,0,0)
+    if($('marks').checked)d?.hands.forEach((h,i)=>{
+      ctx.fillStyle=i===d.selectedHandIndex?'#64ff83':'#48daff'
+      for(const [x,y] of h)if(x!=null&&y!=null){
+        ctx.beginPath();ctx.arc((1-x)*img.width,y*img.height,4,0,2*Math.PI);ctx.fill()
+      }
+    })
+  }
+  img.onerror=()=>{if(ticket===generation)$('stage').textContent='Recording gap · unreadable JPEG'}
+  img.src=src
+}
+function pause(){playing=false;$('play').textContent='Play'}
+function tick(){
+  if(!playing)return
+  const t=Math.min(+seek.max,Math.floor(performance.now()-epoch))
+  if(t>=+seek.max)pause()
+  if(t>=frames[index+1]?.ms||t-frames[index].ms>50)show(t)
+  requestAnimationFrame(tick)
+}
+$('play').onclick=()=>{
+  if(!frames.length||playing)return pause()
+  if(+seek.value>=+seek.max)show(frames[0].ms)
+  playing=true;epoch=performance.now()-Number(seek.value);$('play').textContent='Pause';tick()
+}
+function go(t){pause();if(frames.length)show(t)}
+$('next').onclick=()=>go(frames[Math.min(index+1,frames.length-1)]?.ms)
+$('prev').onclick=()=>go(frames[Math.max(0,index-1)]?.ms)
+seek.oninput=()=>go(+seek.value)
+$('marks').onchange=()=>go(+seek.value)
+$('jump').onchange=e=>go(+e.target.value||0)
+function fail(e){$('stage').textContent=e.message}
+if(location.hostname==='appassets.androidplatform.net'){
+  $('picker').hidden=true
+  fetch('/timeline').then(r=>load(r.body)).catch(fail)
+}else $('files').onchange=e=>{
+  const files=Array.from(e.target.files)
+  video=files.find(f=>f.name==='camera.mkv')
+  const log=files.find(f=>f.name==='timeline.jsonl')
+  if(video&&log)load(log.stream()).catch(fail)
+}
+</script>

@@ -122,6 +122,12 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             RegisteredGesture.entries.any { !it.isLandmarkPose && mappings.mapping(it) != AirAction.NONE })
 
     internal fun analyze(frame: CapturedCameraFrame) {
+        if (!ContinuousDiagnostics.active) return analyzeFrame(frame)
+        ContinuousDiagnostics.begin(frame)
+        try { analyzeFrame(frame) } finally { ContinuousDiagnostics.end() }
+    }
+
+    private fun analyzeFrame(frame: CapturedCameraFrame) {
         if (closed.get()) return
         if (frame.inputEpoch != AirRuntime.state.value.inputEpoch) {
             recordFrameAdmissionRejection(FrameAdmissionPolicy.Rejection.SOURCE_CONTEXT_CHANGED)
@@ -215,10 +221,12 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 // latest waiting frame; never reset its timestamp to make it fresh.
                 if (discardUnusableExposure() || closed.get()) return
                 val inferenceStart = SystemClock.uptimeMillis()
-                val result = delegateRecovery.infer(onGpu = activeDelegate == Delegate.GPU.name) {
-                    if (currentLandmarker != null) LandmarkOnlyGestureResult(
-                        currentLandmarker.detectForVideo(mpImage, imageProcessingOptions, timestamp))
-                    else currentRecognizer!!.recognizeForVideo(mpImage, imageProcessingOptions, timestamp)
+                val result = ContinuousDiagnostics.infer {
+                    delegateRecovery.infer(onGpu = activeDelegate == Delegate.GPU.name) {
+                        if (currentLandmarker != null) LandmarkOnlyGestureResult(
+                            currentLandmarker.detectForVideo(mpImage, imageProcessingOptions, timestamp))
+                        else currentRecognizer!!.recognizeForVideo(mpImage, imageProcessingOptions, timestamp)
+                    }
                 }
                 val inferenceEnd = SystemClock.uptimeMillis()
                 val inferenceMs = inferenceEnd - inferenceStart
@@ -312,6 +320,9 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                         lastPipelineAgeMs)
                 }.onFailure { Log.w(TAG, "Testing frame capture failed", it) }
             }
+            if (ContinuousDiagnostics.active) ContinuousDiagnostics.event("analysis_end",
+                org.json.JSONObject().put("fault", diagnosticError?.take(160))
+                    .put("rejection", diagnosticTrace?.opt("frameAdmissionRejection")))
             diagnosticTrace = null
         }
     }
@@ -563,6 +574,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             AirRuntime.clearPoseEvidence()
         }
         val frameCalibration = pointerMapper.snapshot()
+        if (ContinuousDiagnostics.active) diagnosticTrace?.put("calibration",
+            frameCalibration?.let(PointerCalibrationProfileCodec::encode) ?: "default 2% inset")
         val calibrationContext = Triple(AirRuntime.handPreference,
             context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE, anchor)
         val mappingChanged = frameCalibration != lastAppliedCalibration || calibrationContext != lastCalibrationContext
@@ -760,14 +773,17 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             val anchorProtected = !trusted && refitAnchor != null && touchAllowed && processed.poseEvidence.accepted &&
                 (processed.isPinchApproaching || processed.isPinchPressed)
             val targetTrusted = trusted || anchorProtected
-            AergisDevLoop.recordContactDecision(timestamp, when {
+            val contactDecision = when {
                 !touchAllowed -> "touch_gate_blocked"
                 !processed.poseEvidence.accepted -> "geometry_rejected"
                 !targetTrusted -> "pointer_untrusted"
                 !processed.isClickEngaged && !interpreter.hasPendingTap -> "awaiting_contact_confirmation_or_release"
                 AirAccessibilityService.instance == null -> "accessibility_unavailable"
                 else -> "confirmed_or_pending_hotspot_check"
-            })
+            }
+            AergisDevLoop.recordContactDecision(timestamp, contactDecision)
+            if (ContinuousDiagnostics.active) diagnosticTrace?.put("contact", interpreter.diagnosticState())
+                ?.put("gate", contactDecision)?.put("owner", commandOwnerId)?.put("dragMode", dragMode)
             if (AirRuntime.actionEpoch != pointerEpoch) { resetTrackingState(); return }
             if (!tipUsable && !anchorProtected) {
                 val imageTip = if (landmarks.size <= 1) trackVisibleFingertip() else null
@@ -891,6 +907,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             val target = if (touchAllowed && targetTrusted && pendingTarget != null)
                 tapService?.checkedPointerTarget(pointerEpoch, pendingTarget, stabilized) else null
             val pointerAction = interpreter.takePointerAction(timestamp, target != null, dragMode)
+            if (ContinuousDiagnostics.active) diagnosticTrace?.put("targetReady", target != null)
+                ?.put("pointerAction", pointerAction.name)
             if (pointerAction != AirAction.NONE && target != null && tapService != null) {
                 pointerTouchSubmitted = true
                 pendingTapTarget = null
@@ -980,11 +998,13 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             if (separation != null && depth != null) {
                 val clicked = selectionPinch.processFrame(separation, timestamp, depth)
                 pinchInProgress = pinchInProgress || selectionPinch.isPointerLocked
-                AergisDevLoop.recordContactDecision(timestamp, when {
+                val contactDecision = when {
                     !clicked -> "awaiting_contact_confirmation_or_release"
                     AirAccessibilityService.instance == null -> "accessibility_unavailable"
                     else -> "recognized_for_selection_dispatch"
-                })
+                }
+                AergisDevLoop.recordContactDecision(timestamp, contactDecision)
+                if (ContinuousDiagnostics.active) diagnosticTrace?.put("contact", selectionPinch.diagnosticState())?.put("gate", contactDecision)
                 diagnosticTrace?.put("pinchPressed", selectionPinch.getCurrentState() ==
                     com.airgesture.control.pointer.ClickHysteresisStateMachine.State.CLICKED)
                 if (clicked) {
@@ -1061,6 +1081,12 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         val confirmedAction = confirmedStaticAction ?: confirmedSupplemental
         val confirmedGesture = if (confirmedSupplemental != null) supplemental?.gesture else registeredGesture
         val actionTuning = if (confirmedSupplemental != null) confirmedGesture?.let(mappings::tuning) else gestureTuning
+        if (ContinuousDiagnostics.active) diagnosticTrace?.put("classifier", org.json.JSONObject()
+            .put("gesture", gestureName).put("owner", commandOwnerId)
+            .put("score", DiagnosticFrameData.number(gestureScore)).put("action", decision.action.name)
+            .put("phase", gestureTransaction.currentState().name).put("confirmedPose", confirmedPose)
+            .put("pinchSuppressed", pinchInProgress).put("supplemental", supplemental?.gesture?.name)
+            .put("confirmedAction", confirmedAction?.name).put("tuning", actionTuning?.toString()))
         if (supplemental?.completed == true) supplementalAnchor = null
         if (confirmedAction != null &&
             inputEpoch == AirRuntime.state.value.inputEpoch && pointerEpoch == AirRuntime.actionEpoch &&

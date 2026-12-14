@@ -110,6 +110,12 @@ class ClickHysteresisStateMachine(
         return true
     }
 
+    internal fun diagnosticState() = org.json.JSONObject().put("phase", currentState.name)
+        .put("observedOpen", observedOpen).put("contactSince", contactSince)
+        .put("engage", engageThreshold).put("release", releaseThreshold)
+        .put("confirmationMs", confirmationMs).put("refractoryMs", refractoryPeriodMs)
+        .put("holdMs", DRAG_HOLD_MS).put("dragReady", dragReady)
+
     fun getCurrentState(): State = currentState
 
     fun reset() {

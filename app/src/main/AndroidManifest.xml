@@ -22,6 +22,7 @@
         </provider>
         <activity android:name=".gaze.GazeLabActivity" android:exported="false" />
         <activity android:name=".AppSearchActivity" android:exported="false" />
+        <activity android:name=".EvidenceReplayActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

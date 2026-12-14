@@ -28,7 +28,10 @@ class AirAccessibilityService : AccessibilityService() {
     private fun recordOutcome(outcome: ActionDispatchOutcome) = AirRuntime.recordActionFeedback(outcome, currentFeedbackId)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val boundedInput = BoundedGestureDispatcher(mainHandler,
-        dispatch = { gesture, callback -> dispatchGesture(gesture, callback, mainHandler) },
+        dispatch = { gesture, callback -> dispatchGesture(gesture, callback, mainHandler).also { accepted ->
+            if (ContinuousDiagnostics.active) ContinuousDiagnostics.event("platform_dispatch",
+                org.json.JSONObject().put("accepted", accepted).put("strokes", gesture.strokeCount).put("requestId", currentFeedbackId))
+        } },
         permitted = { epoch -> (!coordinateInput || AirRuntime.pointerEnabled) && isActionAllowed(AirAction.TAP, epoch, nativeOrigin) },
         record = AirRuntime::recordActionDispatchOutcome)
     @Volatile var precisionDragActive = false
@@ -39,7 +42,10 @@ class AirAccessibilityService : AccessibilityService() {
     private var dragOrigin = ActionOrigin.GESTURE
     private var pinchDragEpoch = -1L
     private val precisionDrag = PrecisionDragController(mainHandler,
-        dispatch = { gesture, callback -> dispatchGesture(gesture, callback, mainHandler) },
+        dispatch = { gesture, callback -> dispatchGesture(gesture, callback, mainHandler).also { accepted ->
+            if (ContinuousDiagnostics.active) ContinuousDiagnostics.event("platform_dispatch",
+                org.json.JSONObject().put("accepted", accepted).put("strokes", gesture.strokeCount).put("requestId", dragFeedbackId))
+        } },
         permitted = { epoch -> AirRuntime.pointerEnabled && isActionAllowed(AirAction.POINTER_DRAG, epoch, dragOrigin) },
         record = { outcome ->
             if (outcome != ActionDispatchOutcome.SUBMITTED) {
@@ -53,7 +59,7 @@ class AirAccessibilityService : AccessibilityService() {
     private val pendingVersion = AtomicLong(0L)
     private val pointerCommandGeneration = AtomicLong(0L)
     private data class PointerUpdate(val x: Float, val y: Float, val visible: Boolean,
-        val clicking: Boolean, val epoch: Long)
+        val clicking: Boolean, val epoch: Long, val frameId: String? = null)
     @Volatile private var pendingPointer = PointerUpdate(0f, 0f, false, false, 0L)
     internal data class VisibleHotspot(val point: PointerCoordinateMapper.Point, val epoch: Long, val generation: Long)
     @Volatile private var visibleHotspot: VisibleHotspot? = null
@@ -203,7 +209,7 @@ class AirAccessibilityService : AccessibilityService() {
         // and authority changes without queueing an overlay task for every hidden frame.
         if (!visible && !previous.visible && previous.epoch == epoch) return
         pendingPointer = PointerUpdate(normalizedX.coerceIn(0f, 1f), normalizedY.coerceIn(0f, 1f),
-            visible, isClicking, epoch)
+            visible, isClicking, epoch, ContinuousDiagnostics.traceId)
         pendingVersion.incrementAndGet()
         schedulePointerUpdate()
     }
@@ -245,7 +251,7 @@ class AirAccessibilityService : AccessibilityService() {
             pinchDragActive = false
             precisionDrag.cancel()
             overlay.hide()
-            if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
+            if (ContinuousDiagnostics.active || TestingTools.state.value.status == RecordingStatus.RECORDING) {
                 TestingTools.event("overlay_applied", org.json.JSONObject().put("visible", false))
             }
             return
@@ -258,6 +264,8 @@ class AirAccessibilityService : AccessibilityService() {
             position.y,
             pending.clicking
         ) { applied ->
+            if (ContinuousDiagnostics.active) ContinuousDiagnostics.event("hotspot_callback",
+                org.json.JSONObject().put("visible", applied != null).put("x", applied?.x).put("y", applied?.y), pending.frameId)
             if (applied == null) {
                 // Clipping/detachment invalidates queued and ongoing coordinate input.
                 pointerCommandGeneration.incrementAndGet()
@@ -273,7 +281,7 @@ class AirAccessibilityService : AccessibilityService() {
             if (precisionDragActive && !pinchDragReleaseRequested && applied != null && pending.epoch == AirRuntime.actionEpoch)
                 precisionDrag.update(applied, true, pending.epoch, SystemClock.uptimeMillis())
         }
-        if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
+        if (ContinuousDiagnostics.active || TestingTools.state.value.status == RecordingStatus.RECORDING) {
             TestingTools.event("overlay_applied", org.json.JSONObject().put("visible", overlay.isHotspotVisible)
                 .put("windowAttached", overlay.isVisible)
                 .put("x", pending.x).put("y", pending.y).put("pixelX", position.x).put("pixelY", position.y)
@@ -399,7 +407,7 @@ class AirAccessibilityService : AccessibilityService() {
         AergisDevLoop.openAction(feedbackId, SystemClock.uptimeMillis(), action.name,
             diagnosticTarget?.x ?: Float.NaN, diagnosticTarget?.y ?: Float.NaN,
             expectedEpoch, AirRuntime.state.value.inputEpoch, pointerTapContact)
-        if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
+        if (ContinuousDiagnostics.active || TestingTools.state.value.status == RecordingStatus.RECORDING) {
             TestingTools.event("action_requested", org.json.JSONObject().put("action", action.name)
                 .put("target", DiagnosticFrameData.pointer(AirRuntime.pointerSnapshot())).put("epoch", expectedEpoch)
                 .put("requestId", feedbackId).put("origin", origin.name)

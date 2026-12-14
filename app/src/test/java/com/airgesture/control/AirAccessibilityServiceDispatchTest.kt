@@ -84,6 +84,69 @@ class AirAccessibilityServiceDispatchTest {
         AirRuntime.setPointerState(0f, 0f, tracking = false)
     }
 
+    @Test fun mirrorButtonRecordsTargetCallbacksWithoutChangingAuthorityOrInjecting() {
+        val recorder = ContinuousDiagnostics
+        val job = kotlinx.coroutines.Job()
+        val panel = MirrorDiagnostics(service, kotlinx.coroutines.CoroutineScope(job + kotlinx.coroutines.Dispatchers.Main))
+        val toggle = panel.getChildAt(0) as android.widget.Button
+        val target = panel.getChildAt(2)
+        AirRuntime.cameraReady = true
+        recorder.foreground = true
+        TestingTools.setMirror(true)
+        try {
+            assertEquals("Start Diagnostics", toggle.text.toString())
+            toggle.performClick()
+            assertTrue(recorder.active)
+            assertEquals(ControlMode.ARMED, AirRuntime.controlMode)
+            val down = android.os.SystemClock.uptimeMillis()
+            fun touch(action: Int, x: Float) {
+                val event = android.view.MotionEvent.obtain(down, down, action, x, 20f, 0)
+                try { target.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            touch(android.view.MotionEvent.ACTION_DOWN, 20f)
+            touch(android.view.MotionEvent.ACTION_UP, 20f)
+            touch(android.view.MotionEvent.ACTION_DOWN, 20f)
+            touch(android.view.MotionEvent.ACTION_MOVE, 200f)
+            touch(android.view.MotionEvent.ACTION_CANCEL, 200f)
+            toggle.performClick()
+            assertFalse(recorder.active)
+            assertTrue(shadow.gesturesDispatched.isEmpty())
+        } finally {
+            job.cancel()
+            TestingTools.setMirror(false)
+            for (i in 1..500) if (recorder.busy) Thread.sleep(10) else break
+        }
+        val events = java.io.File(recorder.saved!!, "timeline.jsonl").readText()
+        assertTrue(events, events.contains("Tap 1"))
+        assertTrue(events, events.contains("MOVE"))
+        assertTrue(events, events.contains("CANCEL"))
+    }
+
+    @Test fun continuousTrailSeparatesCompletedTapFromPolicyDenialAndVisibleResponse() {
+        val recorder = ContinuousDiagnostics
+        AirRuntime.cameraReady = true
+        TestingTools.setMirror(true)
+        recorder.foreground = true
+        recorder.start(service)
+        try {
+            service.dispatchPointerTap()
+            shadowOf(Looper.getMainLooper()).idle()
+            val call = shadow.gesturesDispatched.single()
+            call.callback()!!.onCompleted(call.description())
+            AirRuntime.controlMode = ControlMode.OFF
+            service.dispatchPointerTap()
+            shadowOf(Looper.getMainLooper()).idle()
+        } finally {
+            recorder.stop("user")
+            TestingTools.setMirror(false)
+            for (i in 1..500) if (recorder.busy) Thread.sleep(10) else break
+        }
+        val events = java.io.File(recorder.saved!!, "timeline.jsonl").readText()
+        assertTrue(events, events.contains("COMPLETED"))
+        assertTrue(events, events.contains("POLICY_DENIED"))
+        assertFalse(events.contains("\"kind\":\"target\""))
+    }
+
     @Test fun productionDevLoopExportsCompletedAndRejectedRequestsWithoutTestAdapter() {
         AergisDevLoop.start(service)
         try {

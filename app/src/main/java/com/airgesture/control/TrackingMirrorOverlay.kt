@@ -59,6 +59,7 @@ internal class TrackingMirrorOverlay(private val service: AccessibilityService) 
         header.addView(close, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
         root.addView(camera, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(MirrorDiagnostics(service, scope))
         var touchX = 0f; var touchY = 0f; var initialX = 0; var initialY = 0
         title.setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -96,7 +97,7 @@ internal class TrackingMirrorOverlay(private val service: AccessibilityService) 
 
     fun reposition() {
         val display = service.resources.displayMetrics
-        val rect = MirrorGeometry.windowRect(params.x, params.y, dp(if (expanded) 340 else 240), dp(if (expanded) 500 else 360), display.widthPixels, display.heightPixels)
+        val rect = MirrorGeometry.windowRect(params.x, params.y, dp(if (expanded) 340 else 240), dp(if (expanded) 620 else 480), display.widthPixels, display.heightPixels)
         params.x = rect.left; params.y = rect.top; params.width = rect.width(); params.height = rect.height()
         if (attached) runCatching { manager.updateViewLayout(root, params) }
     }

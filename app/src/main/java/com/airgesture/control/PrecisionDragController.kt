@@ -91,6 +91,9 @@ internal class PrecisionDragController(
         }
         val duration = if (ending && to == endpoint) 1L else CHUNK_MS
         val starting = stroke == null
+        if (ContinuousDiagnostics.active) ContinuousDiagnostics.event("stroke_requested",
+            org.json.JSONObject().put("phase", if (ending) "UP" else if (starting) "DOWN" else "MOVE")
+                .put("x", to.x).put("y", to.y))
         val next = stroke?.continueStroke(path, 0L, duration, !ending)
             ?: GestureDescription.StrokeDescription(path, 0L, CHUNK_MS, true)
         stroke = next
@@ -132,6 +135,8 @@ internal class PrecisionDragController(
     fun cancel() {
         if (stroke == null) return
         if (cancelling) return
+        if (ContinuousDiagnostics.active) ContinuousDiagnostics.event("stroke_requested",
+            org.json.JSONObject().put("phase", "CANCEL"))
         cancelling = true
         handler.removeCallbacks(watchdog)
         blockedUntilOpen = true

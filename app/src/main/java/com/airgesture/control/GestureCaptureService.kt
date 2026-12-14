@@ -185,7 +185,10 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     }
                     // Release CameraX before scheduling native work. New arrivals replace the
                     // waiting snapshot while the GPU/diagnostics worker finishes its active one.
-                    if (frame != null) processor.offer(frame)
+                    if (frame != null) {
+                        if (ContinuousDiagnostics.active) ContinuousDiagnostics.capture(frame, engine.cameraTimestampsRealtime)
+                        processor.offer(frame)
+                    } else if (ContinuousDiagnostics.active) ContinuousDiagnostics.event("capture_failed")
                 }
                 val defaultSession = SessionConfig.Builder(useCase).build()
                 engine.cameraTimestampsRealtime = runCatching {
@@ -230,6 +233,7 @@ class GestureCaptureService : Service(), LifecycleOwner {
         val useCase = analysis ?: return
         val rotation = displayRotation()
         if (useCase.targetRotation != rotation) {
+            ContinuousDiagnostics.stop("rotation")
             visionEngine?.expectedCameraRotationDegrees = analysisCameraInfo?.getSensorRotationDegrees(rotation)
             AirRuntime.invalidatePendingActions()
             AirAccessibilityService.instance?.cancelPointerTouch()
@@ -238,6 +242,7 @@ class GestureCaptureService : Service(), LifecycleOwner {
     }
 
     override fun onDestroy() {
+        ContinuousDiagnostics.stop("camera stopped")
         stopping = true
         try {
             if (!foregroundStarted) {

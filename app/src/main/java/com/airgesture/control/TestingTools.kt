@@ -58,6 +58,7 @@ internal object TestingTools {
     fun setMirror(enabled: Boolean) = synchronized(lock) {
         _state.value = _state.value.copy(mirror = enabled)
         lastPreview = Long.MIN_VALUE
+        if (!enabled) ContinuousDiagnostics.stop("mirror closed")
         if (!enabled) _mirrorFrame.value = null
     }
 
@@ -150,6 +151,19 @@ internal object TestingTools {
                 }
             }
         }
+        if (ContinuousDiagnostics.active) {
+            // Retain only the immutable model result, metadata and captured state. Never read
+            // a returned pool buffer or current runtime settings on the diagnostics worker.
+            val metadata = image.copy(buffer = java.nio.ByteBuffer.allocate(0))
+            val runtime = AirRuntime.state.value
+            val settings = state.value
+            val snapshot = trace?.let { JSONObject(it, it.keys().asSequence().toList().toTypedArray()) }
+            val app = context.applicationContext
+            ContinuousDiagnostics.decision {
+                DiagnosticFrameData.encode(app, metadata, result, timestamp, inferenceMs.takeIf { it >= 0L },
+                    snapshot, error?.take(160), runtime, settings, continuous = true)
+            }
+        }
         if (frameSession == null) return
         val frame = DiagnosticFrameData.encode(context, image, result, timestamp, inferenceMs.takeIf { it >= 0L }, trace, error)
         frame.put("diagnosticOverheadMs", SystemClock.uptimeMillis() - diagnosticStarted)
@@ -206,6 +220,8 @@ internal object TestingTools {
     }
 
     fun event(kind: String, details: JSONObject) = synchronized(lock) {
+        if (ContinuousDiagnostics.active) ContinuousDiagnostics.event(kind,
+            if (session == null) details else JSONObject(details.toString()))
         val current = session ?: return@synchronized
         if (!capacity.tryAcquire()) { dropped.incrementAndGet(); return@synchronized }
         val event = details.put("event", kind).put("timestampMs", SystemClock.uptimeMillis())

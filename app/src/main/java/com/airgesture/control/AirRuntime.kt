@@ -352,7 +352,7 @@ object AirRuntime {
     internal fun recordActionDispatchOutcome(outcome: ActionDispatchOutcome) = recordActionTelemetry(outcome, null)
 
     private fun recordActionTelemetry(outcome: ActionDispatchOutcome, requestId: Long?) {
-        if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
+        if (ContinuousDiagnostics.active || TestingTools.state.value.status == RecordingStatus.RECORDING) {
             TestingTools.event("action_outcome", org.json.JSONObject().put("outcome", outcome.name).put("epoch", actionEpoch)
                 .put("requestId", requestId ?: org.json.JSONObject.NULL))
         }
