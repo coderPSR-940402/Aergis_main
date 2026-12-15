@@ -109,10 +109,31 @@ def operational_summary(frames, events):
     events = [e for e in events if isinstance(e, dict)]
     times = [f['timestampMs'] for f in frames if valid_milliseconds(f.get('timestampMs'))]
     timings = collections.defaultdict(list)
+    completed = []
+    contacts = []
+    for event in events:
+        if event.get('event') == 'overlay_applied' and valid_milliseconds(event.get('queueToAppliedMs')):
+            timings['queueToAppliedMs'].append(event['queueToAppliedMs'])
     for frame in frames:
+        if isinstance(frame.get('contact'), dict):
+            contacts.append(frame['contact'])
+        for key in ('diagnosticOverheadMs', 'recorderQueueMs', 'jpegEncodeMs', 'landmarkEncodeMs'):
+            if valid_milliseconds(frame.get(key)):
+                timings[key].append(frame[key])
         timing = frame.get('timing')
         if isinstance(timing, dict):
-            for key in ('frameAgeAtStartMs', 'captureToAnalysisMs', 'preprocessMs',
+            if valid_milliseconds(frame.get('timestampMs')) and valid_milliseconds(frame.get('resultTimestampMs')):
+                completed.append(frame['timestampMs'])
+            # Unknown sensor clocks can measure receipt-to-decision only.
+            if timing.get('timeSource') == 'CAMERA_ELAPSED_REALTIME':
+                for key in ('sensorDeliveryMs', 'ageAtDecisionMs'):
+                    if valid_milliseconds(timing.get(key)):
+                        timings[key].append(timing[key])
+            elif valid_milliseconds(timing.get('ageAtDecisionMs')):
+                timings['receiptToDecisionMs'].append(timing['ageAtDecisionMs'])
+            for key in ('analyzerExecutorQueueMs', 'analyzerGapMs', 'captureCopyAndReleaseMs',
+                        'inferenceQueueMs', 'workerPixelPreparationMs', 'mpImageBuildMs', 'decisionMs',
+                        'frameAgeAtStartMs', 'captureToAnalysisMs', 'preprocessMs',
                         'inferenceMs', 'publishMs', 'frameToPointerMs'):
                 if valid_milliseconds(timing.get(key)):
                     timings[key].append(timing[key])
@@ -134,6 +155,10 @@ def operational_summary(frames, events):
         else:
             by_action[action][event['outcome']] += 1
     return {
+        'retainedResultHz': (1000 * (len(completed) - 1) / (completed[-1] - completed[0])
+                             if len(completed) > 1 and completed[-1] > completed[0] else None),
+        'contactStates': counts(contacts, 'state'),
+        'contactRejections': counts(contacts, 'rejection'),
         'durationMs': max(times) - min(times) if len(times) >= 2 else None,
         'commands': {
             'pointerDisabledGestureFrames': sum(f.get('pointerEnabled') is False and
@@ -244,6 +269,14 @@ def analyze(frames, events, metadata):
     }
 
 
+def read_frame_directory(directory):
+    """Read both legacy and rolled local logs, preserving damaged-line markers."""
+    frames = read_records((directory / "frames.jsonl").read_text())
+    for path in sorted(directory.glob("frames-[0-9][0-9][0-9][0-9].jsonl")):
+        frames.extend(read_records(path.read_text()))
+    return frames
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording", type=pathlib.Path)
@@ -256,7 +289,7 @@ def main():
         archive = zipfile.ZipFile(args.recording)
         read = lambda name: archive.read(name).decode("utf-8")
     try:
-        frames = read_records(read("frames.jsonl"))
+        frames = read_frame_directory(args.recording) if archive is None else read_records(read("frames.jsonl"))
         try:
             events = read_records(read("events.jsonl"))
         except (FileNotFoundError, KeyError):

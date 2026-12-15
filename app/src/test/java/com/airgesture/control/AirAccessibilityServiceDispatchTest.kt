@@ -1062,6 +1062,21 @@ class AirAccessibilityServiceDispatchTest {
         assertFalse(service.nativeTouchInFlight)
     }
 
+    @Test fun mappedDragToggleCannotStealPointerContact() {
+        setHoldToDrag(true)
+        service.updatePointer(.5f, .5f, true)
+        shadowOf(Looper.getMainLooper()).idle()
+        beginPinchDrag()
+        shadowOf(Looper.getMainLooper()).idle()
+        val down = shadow.gesturesDispatched.single()
+        down.callback()!!.onCompleted(down.description())
+        service.dispatch(AirAction.POINTER_DRAG)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(service.pinchDragActive)
+        assertTrue(service.precisionDragActive)
+        assertEquals(1, shadow.gesturesDispatched.size)
+    }
+
     @Test fun openingBeforeQueuedPickupPreventsLateFingerDown() {
         setHoldToDrag(true)
         beginPinchDrag()

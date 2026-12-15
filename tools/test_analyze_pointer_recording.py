@@ -1,5 +1,7 @@
+import pathlib
+import tempfile
 import unittest
-from analyze_pointer_recording import analyze, point, read_records
+from analyze_pointer_recording import analyze, point, read_records, read_frame_directory
 
 
 def frame(time, x=.2, segment='STATIONARY', **extra):
@@ -9,6 +11,28 @@ def frame(time, x=.2, segment='STATIONARY', **extra):
 
 
 class RecordingAnalysisTest(unittest.TestCase):
+    def test_raw_frame_segments_and_interruption(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / 'frames.jsonl').write_text('{"id":0}')
+            self.assertEqual([{'id': 0}], read_frame_directory(root))
+            (root / 'frames-0002.jsonl').write_text('{"id":2}\n{"')
+            (root / 'frames-0001.jsonl').write_text('{"id":1}')
+            self.assertEqual([{'id': 0}, {'id': 1}, {'id': 2}, None], read_frame_directory(root))
+
+    def test_clock_domains_and_contact_rejections_remain_separate(self):
+        frames = [dict(timestampMs=0, resultTimestampMs=100,
+                       timing=dict(timeSource="CAMERA_ELAPSED_REALTIME", ageAtDecisionMs=213, sensorDeliveryMs=110)),
+                  dict(timestampMs=80, resultTimestampMs=180, jpegEncodeMs=4,
+                       contact=dict(state="IDLE", rejection="AMBIGUOUS_ENGAGEMENT_TIMEOUT"),
+                       timing=dict(timeSource="ANALYZER_UPTIME", ageAtDecisionMs=81, sensorDeliveryMs=999))]
+        data = analyze(frames, [dict(event="overlay_applied", queueToAppliedMs=5)], {})
+        self.assertEqual(12.5, data["retainedResultHz"])
+        self.assertEqual({"AMBIGUOUS_ENGAGEMENT_TIMEOUT": 1}, data["contactRejections"])
+        for field, value in dict(ageAtDecisionMs=213, sensorDeliveryMs=110, receiptToDecisionMs=81,
+                                 queueToAppliedMs=5, jpegEncodeMs=4).items():
+            self.assertEqual(value, data["pipelineTimingMs"][field]["median"])
+
     def test_request_ids_pair_late_outcomes_and_selection_events_without_guessing(self):
         events = [
             dict(event='action_requested', requestId=1, action='TAP'),

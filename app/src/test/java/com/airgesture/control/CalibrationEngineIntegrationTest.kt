@@ -36,6 +36,16 @@ class CalibrationEngineIntegrationTest {
         engine = GestureRecognitionEngine(context)
     }
 
+    @Test fun inferenceOptionsReuseStopsAtRotationBoundary() {
+        val method = GestureRecognitionEngine::class.java.getDeclaredMethod(
+            "optionsForRotation", Int::class.javaPrimitiveType).apply { isAccessible = true }
+        val portrait = method.invoke(engine, 90)
+        assertSame(portrait, method.invoke(engine, 90))
+        val landscape = method.invoke(engine, 0)
+        assertNotSame(portrait, landscape)
+        assertSame(landscape, method.invoke(engine, 0))
+    }
+
     @After
     fun tearDown() {
         engine.close()
@@ -1686,7 +1696,10 @@ class CalibrationEngineIntegrationTest {
         } finally { prefs.edit().remove("pointer_dragging_enabled").commit() }
     }
 
-    private fun assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap(pickupAt: Long = 1600L) {
+    @Test fun establishedDragSurvivesOneMissingMiddleTipAndReleasesOnce() =
+        assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap(interrupted = true)
+
+    private fun assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap(pickupAt: Long = 1600L, interrupted: Boolean = false) {
         AirRuntime.resetActionDispatchTelemetry()
         val context = RuntimeEnvironment.getApplication() as Context
         val prefs = context.getSharedPreferences("aergis_mappings", Context.MODE_PRIVATE)
@@ -1705,6 +1718,14 @@ class CalibrationEngineIntegrationTest {
                 val down = shadow.gesturesDispatched.single()
                 assertTrue("Sustained contact must keep the native finger down", down.description().getStroke(0).willContinue())
                 down.callback()!!.onCompleted(down.description())
+                if (interrupted) {
+                    val partial = closed.toMutableList().apply {
+                        this[12] = NormalizedLandmark.create(1.1f, .65f, 0f)
+                    }
+                    publish(partial, pickupAt + 50L); looper.idle()
+                    assertEquals("Missing contact evidence must freeze the stroke", 1, shadow.gesturesDispatched.size)
+                    assertTrue(AirAccessibilityService.instance!!.pinchDragActive)
+                }
                 val moved = closed.map { NormalizedLandmark.create(it.x() + .04f, it.y(), it.z()) }
                 publish(moved, pickupAt + 100L); looper.idle()
                 val move = shadow.gesturesDispatched.last()

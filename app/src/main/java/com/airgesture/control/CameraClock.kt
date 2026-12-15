@@ -36,3 +36,21 @@ internal object CameraClock {
         else -> nowUptimeMs - receivedUptimeMs
     }
 }
+
+/** Wrap the serial analyzer executor so queued time is measured before CameraX calls analyze. */
+internal class CameraAnalyzerExecutor(
+    private val delegate: java.util.concurrent.Executor,
+    private val uptimeMs: () -> Long
+) : java.util.concurrent.Executor {
+    // Only accessed by the serial capture worker.
+    var delayMs = 0L
+        private set
+
+    override fun execute(command: Runnable) {
+        val submitted = uptimeMs()
+        delegate.execute {
+            delayMs = uptimeMs() - submitted
+            command.run()
+        }
+    }
+}
