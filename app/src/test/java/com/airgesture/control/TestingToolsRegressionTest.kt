@@ -489,4 +489,77 @@ class TestingToolsRegressionTest {
         assertEquals(40f, rect.top, .001f)
         assertEquals(100f, rect.bottom, .001f)
     }
+
+    @Test fun segmentRotationPreservesReplayOrderAndRecovery() {
+        val dir = java.nio.file.Files.createTempDirectory("rotation").toFile()
+        try {
+            val recording = session(dir)
+            val times = listOf(1000L, 121001L, 241002L)
+            times.forEach { assertTrue(append(recording, frame(it, "TRACKING", true))) }
+            assertTrue(File(dir, "frames-0002.jsonl").isFile)
+            finish(recording)
+            fun verify(complete: Boolean) {
+                ZipFile(File(dir, "recording.zip")).use { zip ->
+                    val frames = zip.getInputStream(zip.getEntry("frames.jsonl")).bufferedReader()
+                        .readLines().map { JSONObject(it) }
+                    assertEquals(times, frames.map { it.getLong("timestampMs") })
+                    assertEquals(listOf(0, 1, 2), frames.map { it.getInt("recordingSegment") })
+                    val summary = JSONObject(File(dir, "summary.json").readText())
+                    assertEquals(complete, summary.getBoolean("complete"))
+                    assertEquals(3, summary.getInt("segments"))
+                }
+            }
+            verify(true)
+            DiagnosticSession.recover(dir).finish(0)
+            verify(false)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun payloadLimitRejectsOversizedImageBeforeWriting() {
+        val dir = java.nio.file.Files.createTempDirectory("bounded").toFile()
+        try {
+            val recording = DiagnosticSession(dir, JSONObject().put("payloadLimitBytes", 512L), 10)
+            assertTrue(recording.append(frame(1, "TRACKING", true), null))
+            assertFalse(recording.append(frame(2, "TRACKING", true), ByteArray(512)))
+            assertFalse(File(dir, "images/frame-2.jpg").exists())
+            recording.finish(3)
+            assertFalse(JSONObject(File(dir, "summary.json").readText()).getBoolean("complete"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun interruptedSegmentCannotSwallowFirstFrameOfNextSegment() {
+        val dir = java.nio.file.Files.createTempDirectory("interrupted-segment").toFile()
+        try {
+            File(dir, "metadata.json").writeText("{}")
+            File(dir, "frames.jsonl").writeText("{")
+            val next = frame(120001, "TRACKING", true).toString()
+            File(dir, "frames-0001.jsonl").writeText(next)
+            val export = DiagnosticSession.recover(dir).finish(0)
+            ZipFile(export.bundle).use { zip ->
+                val lines = zip.getInputStream(zip.getEntry("frames.jsonl")).bufferedReader().readLines()
+                assertEquals(listOf("{", next), lines)
+            }
+            assertEquals("{", File(dir, "frames.jsonl").readText())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun fragmentedTrackingBoundsDerivedMetricsButRetainsEveryRawFrame() {
+        val dir = java.nio.file.Files.createTempDirectory("fragmented").toFile()
+        try {
+            val recording = session(dir)
+            val p = JSONObject().put("x", 0.5).put("y", 0.5)
+            val comparison = JSONObject().put("mappedTip", p).put("current", p).put("vc49", p)
+            repeat(515) { i ->
+                assertTrue(append(recording, frame(1000L + i * 160, "TRACKING", true)
+                    .put("comparison", comparison)))
+            }
+            finish(recording)
+            val summary = JSONObject(File(dir, "summary.json").readText())
+            assertEquals(512, summary.getJSONObject("lineageComparison").length())
+            assertEquals(3, summary.getInt("lineageRunsOmitted"))
+            ZipFile(File(dir, "recording.zip")).use { zip ->
+                assertEquals(515, zip.getInputStream(zip.getEntry("frames.jsonl")).bufferedReader().readLines().size)
+            }
+        } finally { dir.deleteRecursively() }
+    }
 }

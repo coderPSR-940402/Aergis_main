@@ -53,7 +53,8 @@ class AirAccessibilityService : AccessibilityService() {
     private val pendingVersion = AtomicLong(0L)
     private val pointerCommandGeneration = AtomicLong(0L)
     private data class PointerUpdate(val x: Float, val y: Float, val visible: Boolean,
-        val clicking: Boolean, val epoch: Long)
+        val clicking: Boolean, val epoch: Long, val frameId: Long? = null, val submittedAt: Long = 0L,
+        val captureElapsedNs: Long? = null)
     @Volatile private var pendingPointer = PointerUpdate(0f, 0f, false, false, 0L)
     internal data class VisibleHotspot(val point: PointerCoordinateMapper.Point, val epoch: Long, val generation: Long)
     @Volatile private var visibleHotspot: VisibleHotspot? = null
@@ -196,14 +197,15 @@ class AirAccessibilityService : AccessibilityService() {
     }
 
     @Synchronized
-    fun updatePointer(normalizedX: Float, normalizedY: Float, visible: Boolean, isClicking: Boolean = false) {
+    fun updatePointer(normalizedX: Float, normalizedY: Float, visible: Boolean, isClicking: Boolean = false,
+        frameId: Long? = null, captureElapsedNs: Long? = null) {
         val epoch = AirRuntime.actionEpoch
         val previous = pendingPointer
         // Pointer-off camera frames keep requesting the same hide. Preserve visibility
         // and authority changes without queueing an overlay task for every hidden frame.
         if (!visible && !previous.visible && previous.epoch == epoch) return
         pendingPointer = PointerUpdate(normalizedX.coerceIn(0f, 1f), normalizedY.coerceIn(0f, 1f),
-            visible, isClicking, epoch)
+            visible, isClicking, epoch, frameId, SystemClock.uptimeMillis(), captureElapsedNs)
         pendingVersion.incrementAndGet()
         schedulePointerUpdate()
     }
@@ -258,6 +260,8 @@ class AirAccessibilityService : AccessibilityService() {
             position.y,
             pending.clicking
         ) { applied ->
+            val appliedAt = SystemClock.uptimeMillis()
+            val appliedElapsedNs = pending.captureElapsedNs?.let { SystemClock.elapsedRealtimeNanos() }
             if (applied == null) {
                 // Clipping/detachment invalidates queued and ongoing coordinate input.
                 pointerCommandGeneration.incrementAndGet()
@@ -272,12 +276,17 @@ class AirAccessibilityService : AccessibilityService() {
                 ?.let { VisibleHotspot(it, pending.epoch, pointerCommandGeneration.get()) }
             if (precisionDragActive && !pinchDragReleaseRequested && applied != null && pending.epoch == AirRuntime.actionEpoch)
                 precisionDrag.update(applied, true, pending.epoch, SystemClock.uptimeMillis())
-        }
-        if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
-            TestingTools.event("overlay_applied", org.json.JSONObject().put("visible", overlay.isHotspotVisible)
-                .put("windowAttached", overlay.isVisible)
-                .put("x", pending.x).put("y", pending.y).put("pixelX", position.x).put("pixelY", position.y)
-                .put("viewport", overlay.diagnosticBounds()).put("clicking", pending.clicking))
+            if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
+                TestingTools.event("overlay_applied", org.json.JSONObject().put("visible", overlay.isHotspotVisible)
+                    .put("frameId", pending.frameId)
+                    .put("queueToAppliedMs", appliedAt - pending.submittedAt)
+                    .put("exposureToOverlayMs", if (applied != null && pending.epoch == AirRuntime.actionEpoch)
+                        CameraClock.exposureAgeMs(pending.captureElapsedNs, appliedElapsedNs) else null)
+                    .put("appliedPixelX", applied?.x).put("appliedPixelY", applied?.y)
+                    .put("windowAttached", overlay.isVisible)
+                    .put("x", pending.x).put("y", pending.y).put("pixelX", position.x).put("pixelY", position.y)
+                    .put("viewport", overlay.diagnosticBounds()).put("clicking", pending.clicking))
+            }
         }
     }
 
@@ -403,6 +412,7 @@ class AirAccessibilityService : AccessibilityService() {
             TestingTools.event("action_requested", org.json.JSONObject().put("action", action.name)
                 .put("target", DiagnosticFrameData.pointer(AirRuntime.pointerSnapshot())).put("epoch", expectedEpoch)
                 .put("requestId", feedbackId).put("origin", origin.name)
+                .put("contactFrameId", pointerTapContact?.frameId).put("owner", pointerTapContact?.owner)
                 .put("visiblePixelX", requestedHotspot?.point?.x).put("visiblePixelY", requestedHotspot?.point?.y))
         }
         if (Build.VERSION.SDK_INT < action.minimumSdk) {
@@ -452,7 +462,10 @@ class AirAccessibilityService : AccessibilityService() {
                 recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
                 return@post
             }
-            if (action == AirAction.POINTER_DRAG && origin == ActionOrigin.POINTER && precisionDrag.isBusy) {
+            // A mapped drag toggle may only end its own mapped drag. A pinch
+            // owns the stroke through the terminal callback, including pending UP.
+            if (action == AirAction.POINTER_DRAG && precisionDrag.isBusy &&
+                (origin == ActionOrigin.POINTER || dragOrigin != origin || !precisionDragActive)) {
                 recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
                 return@post
             }

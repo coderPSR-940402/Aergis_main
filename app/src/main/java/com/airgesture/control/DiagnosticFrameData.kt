@@ -16,10 +16,9 @@ internal object DiagnosticFrameData {
             Point3D(1f - upright.x, upright.y, upright.z)
         } } ?: emptyList()
 
-    fun encode(context: Context, image: RgbaFrameData, result: GestureRecognizerResult?, timestamp: Long,
-        inferenceMs: Long?, trace: JSONObject?, error: String?): JSONObject {
-        val state = AirRuntime.state.value
-        val rotation = image.rotationDegrees
+    // MediaPipe result lists are materialized values. The writer must never
+    // retain the borrowed pixels, camera proxy or MPImage to serialize them.
+    fun encodeHands(result: GestureRecognizerResult?, rotation: Int): JSONArray {
         val hands = JSONArray()
         result?.landmarks()?.forEachIndexed { index, landmarks ->
             val raw = JSONArray(); val upright = JSONArray()
@@ -38,6 +37,13 @@ internal object DiagnosticFrameData {
                 .put("handedness", categories(result.handedness().getOrNull(index)))
                 .put("gestures", categories(result.gestures().getOrNull(index))))
         }
+        return hands
+    }
+
+    fun encode(context: Context, image: RgbaFrameData, result: GestureRecognizerResult?, timestamp: Long,
+        inferenceMs: Long?, trace: JSONObject?, error: String?): JSONObject {
+        val state = AirRuntime.state.value
+        val rotation = image.rotationDegrees
         val pose = state.poseEvidence?.let {
             JSONObject().put("accepted", it.accepted).put("reason", it.rejectionReason.name)
                 .put("landmarks", it.landmarkCount).put("finiteLandmarks", it.finiteLandmarkCount)
@@ -52,7 +58,7 @@ internal object DiagnosticFrameData {
             .put("resultTimestampMs", result?.timestampMs() ?: JSONObject.NULL).put("inferenceMs", inferenceMs ?: JSONObject.NULL)
             .put("width", image.width).put("height", image.height).put("rotation", rotation)
             .put("cropRect", image.cropRect).put("imageCoordinates", "upright + horizontal mirror; full frame, no crop")
-            .put("hands", hands).put("reason", when { error != null -> "INFERENCE_ERROR"; result == null -> "MODEL_WAIT"; else -> state.pointerFeedback.name })
+            .put("reason", when { error != null -> "INFERENCE_ERROR"; result == null -> "MODEL_WAIT"; else -> state.pointerFeedback.name })
             .put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("filterMode", TestingTools.state.value.filterMode.name).put("testSegment", TestingTools.state.value.segment.name)
             .put("error", error ?: JSONObject.NULL).put("pointer", pointer(state.pointer)).put("rawUprightTip", pointer(state.rawPointer))
             .put("pointerAnchor", state.pointerAnchor.name).put("handPreference", state.handPreference.name).put("controlMode", state.controlMode.name)

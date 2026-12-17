@@ -13,6 +13,12 @@ internal enum class FrameTimeSource {
 }
 
 internal object CameraClock {
+    // The engine supplies an exposure only for a declared Camera2 REALTIME source.
+    fun exposureAgeMs(exposureNs: Long?, callbackNs: Long?): Long? {
+        if (exposureNs == null || exposureNs <= 0 || callbackNs == null || callbackNs < exposureNs) return null
+        return (callbackNs - exposureNs) / 1_000_000L
+    }
+
     @Suppress("UNUSED_PARAMETER")
     fun detect(cameraTimestampNs: Long, uptimeMs: Long, elapsedRealtimeMs: Long,
         realtimeSource: Boolean = false): FrameTimeSource =
@@ -34,5 +40,23 @@ internal object CameraClock {
         nowUptimeMs: Long, nowElapsedMs: Long): Long = when (source) {
         FrameTimeSource.CAMERA_ELAPSED_REALTIME -> nowElapsedMs - cameraTimestampNs / 1_000_000L
         else -> nowUptimeMs - receivedUptimeMs
+    }
+}
+
+/** Wrap the serial analyzer executor so queued time is measured before CameraX calls analyze. */
+internal class CameraAnalyzerExecutor(
+    private val delegate: java.util.concurrent.Executor,
+    private val uptimeMs: () -> Long
+) : java.util.concurrent.Executor {
+    // Only accessed by the serial capture worker.
+    var delayMs = 0L
+        private set
+
+    override fun execute(command: Runnable) {
+        val submitted = uptimeMs()
+        delegate.execute {
+            delayMs = uptimeMs() - submitted
+            command.run()
+        }
     }
 }

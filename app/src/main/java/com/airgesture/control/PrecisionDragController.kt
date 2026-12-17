@@ -28,10 +28,25 @@ internal class PrecisionDragController(
     private var dispatchInFlight = false
     private var lastSampleAt = 0L
 
+    private var dispatchedAt = 0L
+    private var cancellationRetries = 0
+    private val retryCancellation = Runnable {
+        if (cancelling) dispatchCancellation()
+    }
+
+    // Handler delivery can lag behind a queued sample or platform callback.
+    // Check the previous deadlines before either can renew the stroke.
+    private fun expired(now: Long): Boolean =
+        now - lastSampleAt > MAX_IDLE_MS ||
+            (dispatchInFlight && now - dispatchedAt > MAX_CALLBACK_MS)
+
     private val watchdog = object : Runnable {
         override fun run() {
             if (stroke == null) return
-            if (!permitted(epoch) || SystemClock.uptimeMillis() - lastSampleAt > MAX_IDLE_MS) {
+            // Fresh camera samples do not establish that Android is still
+            // delivering callbacks. Bound both clocks independently.
+            val now = SystemClock.uptimeMillis()
+            if (!permitted(epoch) || expired(now)) {
                 cancel()
             } else handler.postDelayed(this, WATCHDOG_MS)
         }
@@ -44,8 +59,9 @@ internal class PrecisionDragController(
             if (!isPressed) blockedUntilOpen = false
             return
         }
+        val now = SystemClock.uptimeMillis()
         if (!permitted(requestEpoch) || !point.x.isFinite() || !point.y.isFinite() ||
-            SystemClock.uptimeMillis() - sampledAt > MAX_IDLE_MS) {
+            now - sampledAt !in 0L..MAX_IDLE_MS || (stroke != null && expired(now))) {
             cancel()
             if (isPressed) blockedUntilOpen = true
             return
@@ -96,18 +112,20 @@ internal class PrecisionDragController(
         stroke = next
         endpoint = to
         val token = ++generation
+        dispatchedAt = SystemClock.uptimeMillis()
         dispatchInFlight = true
         val gesture = GestureDescription.Builder().addStroke(next).build()
         val accepted = safeDispatch(gesture, object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 if (token != generation || !dispatchInFlight || cancelling) return
+                val timedOut = expired(SystemClock.uptimeMillis())
                 dispatchInFlight = false
                 if (ending) {
                     // Retain only a currently held, fresh next press; never replay a
                     // backlog of contacts that ended while Android was completing up.
                     clear()
                     record(ActionDispatchOutcome.COMPLETED)
-                } else if (!permitted(epoch) || SystemClock.uptimeMillis() - lastSampleAt > MAX_IDLE_MS) {
+                } else if (!permitted(epoch) || timedOut) {
                     cancel()
                 } else send(ending = releaseRequested || !pressed)
             }
@@ -120,12 +138,17 @@ internal class PrecisionDragController(
                 record(ActionDispatchOutcome.CANCELLED)
             }
         })
-        if (accepted && starting) record(ActionDispatchOutcome.SUBMITTED)
-        if (!accepted) {
+        if (accepted == true && starting) record(ActionDispatchOutcome.SUBMITTED)
+        if (accepted != true) {
             dispatchInFlight = false
             blockedUntilOpen = true
+            // A rejected DOWN never established a native touch. Do not issue
+            // a cancellation that could interrupt another app or block all
+            // later input. Exceptions and rejected continuations are uncertain.
+            val rejectedDown = starting && accepted == false
+            if (rejectedDown) clear()
             record(ActionDispatchOutcome.PLATFORM_REJECTED)
-            cancel()
+            if (!rejectedDown) cancel()
         }
     }
 
@@ -135,6 +158,11 @@ internal class PrecisionDragController(
         cancelling = true
         handler.removeCallbacks(watchdog)
         blockedUntilOpen = true
+        cancellationRetries = 0
+        dispatchCancellation()
+    }
+
+    private fun dispatchCancellation() {
         // Android has no public cancelGesture API. A continuation of an undispatched
         // stroke is rejected by MotionEventInjector after cancelling the old gesture;
         // it produces ACTION_CANCEL, not a finger-up tap or a new touch-down.
@@ -156,13 +184,22 @@ internal class PrecisionDragController(
                 record(ActionDispatchOutcome.CANCELLED)
             }
         })
-        if (!accepted) recordCancellationRejection(ActionDispatchOutcome.PLATFORM_REJECTED)
+        if (accepted != true && cancelling && generation == cancelToken) {
+            recordCancellationRejection(ActionDispatchOutcome.PLATFORM_REJECTED)
+            // Retry only a synchronous rejection. Even after exhaustion, do
+            // not authorize a second DOWN without native acknowledgement.
+            if (cancellationRetries < 2) {
+                cancellationRetries++
+                handler.postDelayed(retryCancellation, 100L * cancellationRetries)
+            }
+        }
     }
 
-    private fun safeDispatch(gesture: GestureDescription, callback: AccessibilityService.GestureResultCallback): Boolean =
-        try { dispatch(gesture, callback) } catch (_: RuntimeException) { false }
+    private fun safeDispatch(gesture: GestureDescription, callback: AccessibilityService.GestureResultCallback): Boolean? =
+        try { dispatch(gesture, callback) } catch (_: RuntimeException) { null }
 
     private fun clear() {
+        handler.removeCallbacks(retryCancellation)
         cancelling = false
         generation++
         stroke = null
@@ -178,6 +215,7 @@ internal class PrecisionDragController(
         // flooding AccessibilityService with one dispatch per camera frame.
         const val CHUNK_MS = 25L
         const val WATCHDOG_MS = 15L
+        const val MAX_CALLBACK_MS = 500L
         const val MAX_IDLE_MS = 350L
     }
 }

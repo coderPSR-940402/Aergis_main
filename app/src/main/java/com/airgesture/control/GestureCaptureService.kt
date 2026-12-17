@@ -167,11 +167,14 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     .build()
                 analysis = useCase
                 var resolutionReported = false
-                useCase.setAnalyzer(captureExec) { image ->
+                val analyzer = CameraAnalyzerExecutor(captureExec, android.os.SystemClock::uptimeMillis)
+                var lastArrival: Long? = null
+                var copyFailures = 0L
+                useCase.setAnalyzer(analyzer) { image ->
                     val receivedUptime = android.os.SystemClock.uptimeMillis()
-                    PipelineMetrics.shared.recordAnalyzerFrame(receivedUptime)
                     val receivedElapsed = android.os.SystemClock.elapsedRealtime()
                     val frame = try {
+                        PipelineMetrics.shared.recordAnalyzerFrame(receivedUptime)
                         if (!resolutionReported) {
                             Log.i("GestureCaptureService", "Analysis frame: ${image.width}x${image.height}, rotation=${image.imageInfo.rotationDegrees}")
                             resolutionReported = true
@@ -185,7 +188,17 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     }
                     // Release CameraX before scheduling native work. New arrivals replace the
                     // waiting snapshot while the GPU/diagnostics worker finishes its active one.
-                    if (frame != null) processor.offer(frame)
+                    if (frame == null) {
+                        copyFailures++
+                    } else {
+                        frame.analyzerQueueMs = analyzer.delayMs
+                        frame.analyzerGapMs = lastArrival?.let { receivedUptime - it }
+                        frame.copyFailures = copyFailures
+                        frame.replacementsBeforeOffer = processor.replacements
+                        frame.handoffUptimeMs = android.os.SystemClock.uptimeMillis()
+                        processor.offer(frame)
+                    }
+                    lastArrival = receivedUptime
                 }
                 val defaultSession = SessionConfig.Builder(useCase).build()
                 engine.cameraTimestampsRealtime = runCatching {

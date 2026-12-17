@@ -121,6 +121,18 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         classifierRequired = gestureTransaction.currentState() != GestureTransactionStateMachine.State.NEUTRAL ||
             RegisteredGesture.entries.any { !it.isLandmarkPose && mappings.mapping(it) != AirAction.NONE })
 
+    // VIDEO calls are serialized. Options are immutable and usually unchanged for a session.
+    private var optionsRotation: Int? = null
+    private var cachedOptions: ImageProcessingOptions? = null
+
+    private fun optionsForRotation(rotation: Int): ImageProcessingOptions {
+        cachedOptions?.let { if (rotation == optionsRotation) return it }
+        return ImageProcessingOptions.builder().setRotationDegrees(rotation).build().also {
+            cachedOptions = it
+            optionsRotation = rotation
+        }
+    }
+
     internal fun analyze(frame: CapturedCameraFrame) {
         if (closed.get()) return
         if (frame.inputEpoch != AirRuntime.state.value.inputEpoch) {
@@ -203,13 +215,12 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             lastSubmittedTimestampMs = timestamp
             val preStart = SystemClock.uptimeMillis()
             val image = frame.data
+            val pixelsReady = SystemClock.uptimeMillis()
             diagnosticImage = image
             val mpImage = frame.createImage()
             val preEnd = SystemClock.uptimeMillis()
             try {
-                val imageProcessingOptions = ImageProcessingOptions.builder()
-                    .setRotationDegrees(image.rotationDegrees)
-                    .build()
+                val imageProcessingOptions = optionsForRotation(image.rotationDegrees)
                 // Lazy GPU/model initialization and conversion can outlive the
                 // exposure's remaining budget. Skip this native call and drain the
                 // latest waiting frame; never reset its timestamp to make it fresh.
@@ -247,6 +258,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                         frame.inputEpoch, captureElapsedNs, sampleElapsedMs)
                 }
                 finally { currentPixels = null }
+                val decisionEnd = SystemClock.uptimeMillis()
+                val decisionAge = frameAge()
                 val gazeState = AirRuntime.state.value
                 val gazeCapture = gazeCaptureId
                 if (!closed.get() && gazeCapture != null && frame.inputEpoch == gazeState.inputEpoch) {
@@ -273,9 +286,21 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                         workerQueueMs = workerQueueMs),
                         observed.rawPointer.x, observed.rawPointer.y, observed.rawPointer.tracking)
                 }
-                diagnosticTrace?.put("timing", org.json.JSONObject()
+                diagnosticTrace?.put("frameId", timestamp)?.put("timing", org.json.JSONObject()
                     .put("timeSource", source.name).put("frameAgeAtStartMs", frameAgeAtStart)
                     .put("captureToAnalysisMs", workerQueueMs)
+                    .put("analyzerExecutorQueueMs", frame.analyzerQueueMs)
+                    .put("analyzerGapMs", frame.analyzerGapMs)
+                    .put("captureCopyAndReleaseMs", frame.handoffUptimeMs?.minus(frame.receivedUptimeMs))
+                    .put("inferenceQueueMs", frame.handoffUptimeMs?.let { analysisStartUptime - it })
+                    .put("copyFailuresTotal", frame.copyFailures)
+                    .put("latestReplacementsBeforeOffer", frame.replacementsBeforeOffer)
+                    // CameraX native YUV conversion for RGBA delivery is upstream of the
+                    // analyzer. This only times lazy pixel preparation in our worker.
+                    .put("workerPixelPreparationMs", pixelsReady - preStart)
+                    .put("mpImageBuildMs", preEnd - pixelsReady)
+                    .put("decisionMs", decisionEnd - inferenceEnd)
+                    .put("ageAtDecisionMs", decisionAge)
                     .put("sensorDeliveryMs", sensorDeliveryMs ?: org.json.JSONObject.NULL)
                     .put("workerQueueMs", workerQueueMs)
                     .put("preprocessMs", preEnd - preStart).put("inferenceMs", inferenceMs)
@@ -343,10 +368,15 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         nextRecognizerRetryAt = 0L
         synchronized(this) {
             if (!closed.get()) {
-                AirRuntime.visionReady = true
-                AirRuntime.visionError = null
+                markVisionReady()
             }
         }
+    }
+
+    // Avoid copying the full runtime state at model selection and again after every result.
+    private fun markVisionReady() {
+        if (AirRuntime.visionError != null) AirRuntime.visionError = null
+        if (!AirRuntime.visionReady) AirRuntime.visionReady = true
     }
 
     private fun createHandLandmarker(): HandLandmarker {
@@ -557,6 +587,9 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         } else {
             null
         }
+        diagnosticTrace?.put("commandGeometry", selectedPoseEvidence?.rejectionReason?.name ?: "NO_POSE")
+            ?.put("commandScore", DiagnosticFrameData.number(gestureScore))
+            ?.put("commandOwner", commandOwnerId ?: org.json.JSONObject.NULL)
         if (selectedPoseEvidence != null) {
             AirRuntime.recordPoseEvidence(selectedPoseEvidence)
         } else {
@@ -655,14 +688,36 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         // palm, wrist, contact joint or handedness label cannot veto cursor motion.
         // Keep the original protected-pinch path when its required joints remain valid.
         val partialHand = pointerEvidence?.accepted != true
+        val dragService = AirAccessibilityService.instance
+        if (pinchDragRequested && DragActionArbitration.freezePinch(
+                active = pointerActive && controlSafe && AirRuntime.pointerClickingEnabled &&
+                    mappings.pointerDraggingEnabled() && dragService?.pinchDragActive == true &&
+                    dragService.precisionDragActive,
+                fresh = actionsFresh && freshness.gapMs <= 350L,
+                hands = landmarks.size,
+                sameOwner = commandOwnerId != null && commandOwnerId == lastPointerOwnerId,
+                geometryMissing = partialHand || pointerSample == null)) {
+            // No pointer publication: neither extrapolate motion nor refresh
+            // the native 350 ms idle watchdog. Keep the contact interpreter
+            // intact so a valid open observation can still release this drag.
+            supplementalGestures.reset()
+            supplementalAnchor = null
+            gestureTransaction.reset()
+            directMotion.reset()
+            staticConfirmation.reset()
+            dragService?.revokeScanHand()
+            AirRuntime.setCalibrationGesture(null)
+            AirRuntime.pointerFeedback = PointerFeedback.COASTING
+            diagnosticTrace?.put("pointerRejection", "DRAG_FROZEN_TRACKING_GAP")
+            return
+        }
         if (pointerActive && landmarks.size <= 1 && partialHand &&
             !mappingChanged && !ownerChanged && !filterChanged) {
             val imageTip = trackVisibleFingertip()
             if (imageTip != null) {
                 handlePointerGap(observedAtMs, pointerActive, true, "PARTIAL_HAND",
                     PointerFeedback.COASTING, trackedFingertip = imageTip, sampledAtMs = timestamp, sampleAgeMs = freshness.ageMs)
-                AirRuntime.visionError = null
-                AirRuntime.visionReady = true
+                markVisionReady()
                 return
             }
         }
@@ -763,6 +818,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             AergisDevLoop.recordContactDecision(timestamp, when {
                 !touchAllowed -> "touch_gate_blocked"
                 !processed.poseEvidence.accepted -> "geometry_rejected"
+                interpreter.contactRejection != null -> requireNotNull(interpreter.contactRejection)
                 !targetTrusted -> "pointer_untrusted"
                 !processed.isClickEngaged && !interpreter.hasPendingTap -> "awaiting_contact_confirmation_or_release"
                 AirAccessibilityService.instance == null -> "accessibility_unavailable"
@@ -799,7 +855,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 aimed
             } else if (touchAllowed && processed.poseEvidence.accepted && targetTrusted) {
                 val interaction = pinchPointer.update(if (anchorProtected) refitAnchor!! else aimed,
-                    processed.isPinchApproaching, processed.isPinchPressed, timestamp, positionTrusted = trusted)
+                    processed.isPinchApproaching, processed.isPinchPressed, timestamp, positionTrusted = trusted,
+                    cancelledApproach = interpreter.cancelledApproach)
                 pinchInProgress = pinchInProgress || processed.isPinchApproaching || processed.isClickEngaged
                 AirRuntime.pointerInteraction = interaction.phase
                 interaction.point
@@ -832,6 +889,9 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 ?.put("precisionTrusted", comparison.precisionTrusted)?.put("geometryAspectRatio", frameAspectRatio)
                 ?.put("pointerInteraction", AirRuntime.pointerInteraction.name)
                 ?.put("thumbMiddleDistance", DiagnosticFrameData.number(processed.normalizedDistance))
+                ?.put("contact", interpreter.contactTrace())
+                ?.put("pointerGeometry", processed.poseEvidence.rejectionReason.name)
+                ?.put("contactConfirmedNow", processed.isClickEngaged)
                 ?.put("pinchPressed", processed.isPinchPressed)
                 ?.put("cursorVisible", true)?.put("anchorProtected", anchorProtected)
                 ?.put("pointerRejection", if (trusted) "NONE" else if (anchorProtected) "PINCH_ANCHOR_REFIT" else "POINTER_OUTLIER")
@@ -909,7 +969,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 stabilized.x,
                 stabilized.y,
                 true,
-                processed.isPinchPressed
+                processed.isPinchPressed, frameId = timestamp, captureElapsedNs = captureElapsedNs
             )
             PipelineMetrics.shared.recordCursorUpdate(SystemClock.uptimeMillis())
         } else if (AirRuntime.controlMode == ControlMode.READY &&
@@ -981,11 +1041,14 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 val clicked = selectionPinch.processFrame(separation, timestamp, depth)
                 pinchInProgress = pinchInProgress || selectionPinch.isPointerLocked
                 AergisDevLoop.recordContactDecision(timestamp, when {
+                    selectionPinch.contactRejection != null -> requireNotNull(selectionPinch.contactRejection)
                     !clicked -> "awaiting_contact_confirmation_or_release"
                     AirAccessibilityService.instance == null -> "accessibility_unavailable"
                     else -> "recognized_for_selection_dispatch"
                 })
-                diagnosticTrace?.put("pinchPressed", selectionPinch.getCurrentState() ==
+                diagnosticTrace?.put("contact", selectionPinch.contactTrace())
+                    ?.put("contactConfirmedNow", clicked)
+                    ?.put("pinchPressed", selectionPinch.getCurrentState() ==
                     com.airgesture.control.pointer.ClickHysteresisStateMachine.State.CLICKED)
                 if (clicked) {
                     pointerTouchSubmitted = true
@@ -1090,8 +1153,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             AirAccessibilityService.instance?.dispatchArmedMotion(mappings.motionMapping(motionDirection),
                 pointerEpoch, commandDeadlineMs)
         }
-        AirRuntime.visionError = null
-        AirRuntime.visionReady = true
+        markVisionReady()
     }
 
     private fun selectPointerHand(
