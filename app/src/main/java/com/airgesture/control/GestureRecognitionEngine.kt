@@ -969,7 +969,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 stabilized.x,
                 stabilized.y,
                 true,
-                processed.isPinchPressed, frameId = timestamp
+                processed.isPinchPressed, frameId = timestamp, captureElapsedNs = captureElapsedNs
             )
             PipelineMetrics.shared.recordCursorUpdate(SystemClock.uptimeMillis())
         } else if (AirRuntime.controlMode == ControlMode.READY &&

@@ -142,10 +142,10 @@ images and interactions in Aergis. Keep them local.
    retainedResultHz (goal 20 or higher) with the live inference rate and
    recorder drops. Use ageAtDecisionMs only for CAMERA_ELAPSED_REALTIME
    (median ≤100 ms, p95 ≤150 ms, long-term p95 ≤100 ms). For unknown clocks
-   only receipt-based age is available. Join frameId to overlay_applied and
-   compare its uptime timestampMs with the frame timestampMs (analysis start)
-   plus frameAgeAtStartMs added to the difference for a REALTIME age estimate.
-   Aim for p95 ≤170 ms. This callback does not measure screen scanout.
+   only receipt-based age is available. Use exposureToOverlayMs p95 (goal ≤170 ms)
+   for visible overlay application callbacks from a REALTIME exposure.
+   Older recordings without this field cannot directly establish callback
+   latency. This callback does not measure screen scanout.
    Inspect analyzerExecutorQueueMs separately. It can overlap sensorDeliveryMs.
    Compare inferenceQueueMs, decisionMs, landmarkEncodeMs and JPEG cost.
    CameraX conversion precedes delivery to the RGBA analyzer.
@@ -163,3 +163,17 @@ resolution, exposure clock, cause of request 16, or external UI effect for
 requests 14 and 25 can be recovered from those distances. A reported 78 ms
 median serial inference already exceeds the 50 ms interval for 20 Hz.
 Neither a faster delegate nor a different capture mode is assumed to help.
+
+### Reading drag evidence
+
+For each local touch association check contactFrameId, touchSequence and
+observedDurationMs in pointerEvidence. MOVED_AND_RELEASED requires a sampled
+change of position and an UP. RELEASED alone can also mean a short movement
+fell between sampled MOVE events. CANCELLED and INCOMPLETE require inspection.
+Only an observed test target response establishes that local target effect.
+The association to an accessibility request remains inferred.
+
+The on-device comparison summary retains up to 512 contiguous analysis runs.
+Check lineageRunsOmitted for truncation. The exported frame stream retains
+later observations for offline comparison. A damaged final record in one
+segment is separated from the first record of the next segment during export.

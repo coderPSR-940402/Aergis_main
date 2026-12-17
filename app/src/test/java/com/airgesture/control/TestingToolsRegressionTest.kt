@@ -526,4 +526,40 @@ class TestingToolsRegressionTest {
             assertFalse(JSONObject(File(dir, "summary.json").readText()).getBoolean("complete"))
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun interruptedSegmentCannotSwallowFirstFrameOfNextSegment() {
+        val dir = java.nio.file.Files.createTempDirectory("interrupted-segment").toFile()
+        try {
+            File(dir, "metadata.json").writeText("{}")
+            File(dir, "frames.jsonl").writeText("{")
+            val next = frame(120001, "TRACKING", true).toString()
+            File(dir, "frames-0001.jsonl").writeText(next)
+            val export = DiagnosticSession.recover(dir).finish(0)
+            ZipFile(export.bundle).use { zip ->
+                val lines = zip.getInputStream(zip.getEntry("frames.jsonl")).bufferedReader().readLines()
+                assertEquals(listOf("{", next), lines)
+            }
+            assertEquals("{", File(dir, "frames.jsonl").readText())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun fragmentedTrackingBoundsDerivedMetricsButRetainsEveryRawFrame() {
+        val dir = java.nio.file.Files.createTempDirectory("fragmented").toFile()
+        try {
+            val recording = session(dir)
+            val p = JSONObject().put("x", 0.5).put("y", 0.5)
+            val comparison = JSONObject().put("mappedTip", p).put("current", p).put("vc49", p)
+            repeat(515) { i ->
+                assertTrue(append(recording, frame(1000L + i * 160, "TRACKING", true)
+                    .put("comparison", comparison)))
+            }
+            finish(recording)
+            val summary = JSONObject(File(dir, "summary.json").readText())
+            assertEquals(512, summary.getJSONObject("lineageComparison").length())
+            assertEquals(3, summary.getInt("lineageRunsOmitted"))
+            ZipFile(File(dir, "recording.zip")).use { zip ->
+                assertEquals(515, zip.getInputStream(zip.getEntry("frames.jsonl")).bufferedReader().readLines().size)
+            }
+        } finally { dir.deleteRecursively() }
+    }
 }

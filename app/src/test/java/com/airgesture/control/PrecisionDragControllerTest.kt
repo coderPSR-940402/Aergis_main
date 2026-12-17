@@ -80,4 +80,54 @@ class PrecisionDragControllerTest {
         assertFalse(controller.isBusy)
         assertEquals(ActionDispatchOutcome.CANCELLED, outcomes.last())
     }
+
+    @Test fun rejectedInitialDownDoesNotCreatePhantomNativeOwnership() {
+        val calls = mutableListOf<AccessibilityService.GestureResultCallback>()
+        val outcomes = mutableListOf<ActionDispatchOutcome>()
+        val controller = PrecisionDragController(Handler(Looper.getMainLooper()),
+            { _, callback -> calls.add(callback); calls.size > 1 }, { true }, outcomes::add)
+        val point = PointerCoordinateMapper.Point(50f, 50f)
+        controller.update(point, true, 0, SystemClock.uptimeMillis())
+        assertFalse(controller.isBusy)
+        assertEquals(listOf(ActionDispatchOutcome.PLATFORM_REJECTED), outcomes)
+        controller.update(point, true, 0, SystemClock.uptimeMillis())
+        assertEquals(1, calls.size)
+        controller.update(point, false, 0, SystemClock.uptimeMillis())
+        controller.update(point, true, 0, SystemClock.uptimeMillis())
+        calls.first().onCancelled(null)
+        assertTrue(controller.isBusy)
+        assertEquals(2, calls.size)
+        calls.last().onCancelled(null)
+    }
+
+    @Test fun reacquisitionCannotBridgeExpiredGapBeforeWatchdogRuns() {
+        val strokes = mutableListOf<GestureDescription.StrokeDescription>()
+        val calls = mutableListOf<AccessibilityService.GestureResultCallback>()
+        val controller = PrecisionDragController(Handler(Looper.getMainLooper()),
+            { gesture, callback -> strokes.add(gesture.getStroke(0)); calls.add(callback) }, { true }, {})
+        controller.update(PointerCoordinateMapper.Point(50f, 50f), true, 0, SystemClock.uptimeMillis())
+        calls.single().onCompleted(null)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(351))
+        controller.update(PointerCoordinateMapper.Point(90f, 70f), true, 0, SystemClock.uptimeMillis())
+        assertEquals(2, strokes.size)
+        assertFalse(strokes.last().willContinue())
+        calls.last().onCancelled(null)
+        assertFalse(controller.isBusy)
+    }
+
+    @Test fun delayedCompletionCannotResumeMotionAfterCallbackDeadline() {
+        val strokes = mutableListOf<GestureDescription.StrokeDescription>()
+        val calls = mutableListOf<AccessibilityService.GestureResultCallback>()
+        val controller = PrecisionDragController(Handler(Looper.getMainLooper()),
+            { gesture, callback -> strokes.add(gesture.getStroke(0)); calls.add(callback) }, { true }, {})
+        controller.update(PointerCoordinateMapper.Point(50f, 50f), true, 0, SystemClock.uptimeMillis())
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        controller.update(PointerCoordinateMapper.Point(80f, 60f), true, 0, SystemClock.uptimeMillis())
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(201))
+        calls.first().onCompleted(null)
+        assertEquals(2, strokes.size)
+        assertFalse(strokes.last().willContinue())
+        calls.last().onCancelled(null)
+        assertFalse(controller.isBusy)
+    }
 }

@@ -6,13 +6,32 @@ import org.json.JSONObject
 /** Derive action/selection evidence from retained logs, including recovered sessions. */
 internal object DiagnosticActionSummary {
     private val accepted = setOf("SUBMITTED", "COMPLETED")
+    private class Touch(val down: JSONObject, val start: Long) {
+        var terminal: String? = null
+        var last = start
+        var moved = false
+        var ambiguous = false
+
+        fun observe(event: JSONObject) {
+            val time = (event.opt("eventTimeMs") as? Number)?.toLong() ?: return
+            if (terminal != null || time < last) return
+            last = time
+            when (event.optString("phase")) {
+                "MOVE" -> if (kotlin.math.hypot(event.optDouble("pixelX") - down.optDouble("pixelX"),
+                    event.optDouble("pixelY") - down.optDouble("pixelY")) > 0.0) moved = true
+                "UP" -> terminal = if (moved) "MOVED_AND_RELEASED" else "RELEASED"
+                "CANCEL" -> terminal = "CANCELLED"
+            }
+        }
+    }
+
     fun summarize(events: Sequence<JSONObject>): JSONObject {
         val selections = JSONObject()
         val reasons = JSONObject()
         val actions = JSONObject()
         val requests = linkedMapOf<Long, Pair<String, MutableList<String>>>()
         val pointer = linkedMapOf<Long, JSONObject>()
-        val downs = mutableListOf<JSONObject>()
+        val touches = mutableMapOf<Long, Touch>()
         val responses = mutableSetOf<Long>()
         var unpaired = 0
         var unreadable = 0
@@ -20,7 +39,13 @@ internal object DiagnosticActionSummary {
         for (event in events) {
             val id = (event.opt("requestId") as? Number)?.toLong()
             when (event.optString("event")) {
-                "local_touch" -> if (event.optString("phase") == "DOWN" && event.has("downTimeMs")) downs.add(event)
+                "local_touch" -> {
+                    val start = (event.opt("downTimeMs") as? Number)?.toLong() ?: continue
+                    if (event.optString("phase") == "DOWN") {
+                        if (start in touches) touches.getValue(start).ambiguous = true
+                        else touches[start] = Touch(event, start)
+                    } else touches[start]?.observe(event)
+                }
                 "target_response" -> if (event.has("downTimeMs")) responses.add(event.optLong("downTimeMs"))
                 "unreadable" -> unreadable++
                 "selection_changed" -> {
@@ -53,7 +78,9 @@ internal object DiagnosticActionSummary {
             event.has("timestampMs") && requests.getValue(id).second.any { it in accepted }
         }.entries.sortedBy { it.value.optLong("timestampMs") }
         var start = 0
-        for (down in downs.sortedBy { it.optLong("downTimeMs") }) {
+        for (touch in touches.values.sortedBy { it.start }) {
+            if (touch.ambiguous) continue
+            val down = touch.down
             val time = down.optLong("downTimeMs")
             while (start < eligible.size && time - eligible[start].value.optLong("timestampMs") > 250L) start++
             val match = eligible.subList(start, eligible.size).asSequence().takeWhile { it.value.optLong("timestampMs") <= time }
@@ -66,6 +93,7 @@ internal object DiagnosticActionSummary {
         val evidence = JSONArray()
         for ((id, request) in pointer) {
             val down = matches[id]?.singleOrNull()
+            val touch = down?.let(touches::get)
             val states = JSONArray().put("ACTION_REQUESTED")
             for (outcome in requests.getValue(id).second) states.put(when (outcome) {
                 "SUBMITTED" -> "DISPATCH_ACCEPTED"
@@ -75,10 +103,13 @@ internal object DiagnosticActionSummary {
                 else -> outcome
             })
             evidence.put(JSONObject().put("requestId", id).put("action", request.optString("action"))
+                .put("contactFrameId", request.opt("contactFrameId"))
+                .put("touchSequence", if (touch == null) "NONE" else touch.terminal ?: "INCOMPLETE")
+                .put("observedDurationMs", touch?.takeIf { it.terminal != null }?.let { it.last - it.start })
                 .put("states", states).put("downTimeMs", down)
                 .put("association", if (down == null) "NONE" else "INFERRED_TIME_AND_POSITION")
                 .put("observation", if (down == null) "NONE" else "TOUCH_OBSERVED")
-                .put("effect", if (down != null && down in responses) "TARGET_RESPONSE_OBSERVED" else "EFFECT_UNVERIFIED"))
+                .put("effect", if (down != null && touch?.terminal != "CANCELLED" && down in responses) "TARGET_RESPONSE_OBSERVED" else "EFFECT_UNVERIFIED"))
         }
         return JSONObject().put("pointerEvidence", evidence).put("selectionChanges", selections).put("selectionReasons", reasons)
             .put("byAction", actions).put("unpairedOutcomes", unpaired).put("unreadableEvents", unreadable)

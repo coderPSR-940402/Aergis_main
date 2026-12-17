@@ -53,7 +53,8 @@ class AirAccessibilityService : AccessibilityService() {
     private val pendingVersion = AtomicLong(0L)
     private val pointerCommandGeneration = AtomicLong(0L)
     private data class PointerUpdate(val x: Float, val y: Float, val visible: Boolean,
-        val clicking: Boolean, val epoch: Long, val frameId: Long? = null, val submittedAt: Long = 0L)
+        val clicking: Boolean, val epoch: Long, val frameId: Long? = null, val submittedAt: Long = 0L,
+        val captureElapsedNs: Long? = null)
     @Volatile private var pendingPointer = PointerUpdate(0f, 0f, false, false, 0L)
     internal data class VisibleHotspot(val point: PointerCoordinateMapper.Point, val epoch: Long, val generation: Long)
     @Volatile private var visibleHotspot: VisibleHotspot? = null
@@ -196,14 +197,15 @@ class AirAccessibilityService : AccessibilityService() {
     }
 
     @Synchronized
-    fun updatePointer(normalizedX: Float, normalizedY: Float, visible: Boolean, isClicking: Boolean = false, frameId: Long? = null) {
+    fun updatePointer(normalizedX: Float, normalizedY: Float, visible: Boolean, isClicking: Boolean = false,
+        frameId: Long? = null, captureElapsedNs: Long? = null) {
         val epoch = AirRuntime.actionEpoch
         val previous = pendingPointer
         // Pointer-off camera frames keep requesting the same hide. Preserve visibility
         // and authority changes without queueing an overlay task for every hidden frame.
         if (!visible && !previous.visible && previous.epoch == epoch) return
         pendingPointer = PointerUpdate(normalizedX.coerceIn(0f, 1f), normalizedY.coerceIn(0f, 1f),
-            visible, isClicking, epoch, frameId, SystemClock.uptimeMillis())
+            visible, isClicking, epoch, frameId, SystemClock.uptimeMillis(), captureElapsedNs)
         pendingVersion.incrementAndGet()
         schedulePointerUpdate()
     }
@@ -258,6 +260,8 @@ class AirAccessibilityService : AccessibilityService() {
             position.y,
             pending.clicking
         ) { applied ->
+            val appliedAt = SystemClock.uptimeMillis()
+            val appliedElapsedNs = pending.captureElapsedNs?.let { SystemClock.elapsedRealtimeNanos() }
             if (applied == null) {
                 // Clipping/detachment invalidates queued and ongoing coordinate input.
                 pointerCommandGeneration.incrementAndGet()
@@ -275,7 +279,9 @@ class AirAccessibilityService : AccessibilityService() {
             if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
                 TestingTools.event("overlay_applied", org.json.JSONObject().put("visible", overlay.isHotspotVisible)
                     .put("frameId", pending.frameId)
-                    .put("queueToAppliedMs", SystemClock.uptimeMillis() - pending.submittedAt)
+                    .put("queueToAppliedMs", appliedAt - pending.submittedAt)
+                    .put("exposureToOverlayMs", if (applied != null && pending.epoch == AirRuntime.actionEpoch)
+                        CameraClock.exposureAgeMs(pending.captureElapsedNs, appliedElapsedNs) else null)
                     .put("appliedPixelX", applied?.x).put("appliedPixelY", applied?.y)
                     .put("windowAttached", overlay.isVisible)
                     .put("x", pending.x).put("y", pending.y).put("pixelX", position.x).put("pixelY", position.y)

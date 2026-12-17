@@ -13,6 +13,12 @@ internal enum class FrameTimeSource {
 }
 
 internal object CameraClock {
+    // The engine supplies an exposure only for a declared Camera2 REALTIME source.
+    fun exposureAgeMs(exposureNs: Long?, callbackNs: Long?): Long? {
+        if (exposureNs == null || exposureNs <= 0 || callbackNs == null || callbackNs < exposureNs) return null
+        return (callbackNs - exposureNs) / 1_000_000L
+    }
+
     @Suppress("UNUSED_PARAMETER")
     fun detect(cameraTimestampNs: Long, uptimeMs: Long, elapsedRealtimeMs: Long,
         realtimeSource: Boolean = false): FrameTimeSource =

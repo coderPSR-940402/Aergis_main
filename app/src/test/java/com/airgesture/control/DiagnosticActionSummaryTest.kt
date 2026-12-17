@@ -39,6 +39,27 @@ class DiagnosticActionSummaryTest {
         assertEquals(1, result.getInt("unpairedOutcomes"))
     }
 
+    @Test fun dragEvidenceRequiresAnOrderedSequenceAndKeepsCancellationSeparate() {
+        fun touch(phase: String, time: Long) = JSONObject().put("event", "local_touch")
+            .put("phase", phase).put("downTimeMs", 110).put("eventTimeMs", time)
+            .put("pixelX", if (phase == "DOWN") 42 else 80).put("pixelY", 20)
+        fun summary(vararg touches: JSONObject) = DiagnosticActionSummary.summarize(sequenceOf(
+            JSONObject().put("event", "action_requested").put("action", "POINTER_DRAG")
+                .put("requestId", 3).put("contactFrameId", 89).put("timestampMs", 100)
+                .put("visiblePixelX", 42).put("visiblePixelY", 20),
+            JSONObject().put("event", "action_outcome").put("requestId", 3).put("outcome", "SUBMITTED"),
+            touch("DOWN", 110), *touches
+        )).getJSONArray("pointerEvidence").getJSONObject(0)
+        val complete = summary(touch("MOVE", 250), touch("UP", 10110))
+        assertEquals(89L, complete.getLong("contactFrameId"))
+        assertEquals("MOVED_AND_RELEASED", complete.getString("touchSequence"))
+        assertEquals(10000L, complete.getLong("observedDurationMs"))
+        assertEquals("EFFECT_UNVERIFIED", complete.getString("effect"))
+        assertEquals("CANCELLED", summary(touch("CANCEL", 200)).getString("touchSequence"))
+        assertEquals("INCOMPLETE", summary(touch("MOVE", 300)).getString("touchSequence"))
+        assertEquals("RELEASED", summary(touch("UP", 250), touch("MOVE", 300)).getString("touchSequence"))
+    }
+
     @Test fun callbacksAloneCannotVerifyEffectsAndOnlyUniqueLocalTouchesCanMatch() {
         fun request(id: Int, t: Int) = JSONObject().put("event","action_requested").put("action","TAP")
             .put("requestId", id).put("timestampMs", t).put("visiblePixelX", 42).put("visiblePixelY", 80)

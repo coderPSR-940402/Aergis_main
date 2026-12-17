@@ -114,6 +114,9 @@ def operational_summary(frames, events):
     for event in events:
         if event.get('event') == 'overlay_applied' and valid_milliseconds(event.get('queueToAppliedMs')):
             timings['queueToAppliedMs'].append(event['queueToAppliedMs'])
+        if (event.get('event') == 'overlay_applied' and event.get('visible') is True
+                and valid_milliseconds(event.get('exposureToOverlayMs'))):
+            timings['exposureToOverlayMs'].append(event['exposureToOverlayMs'])
     for frame in frames:
         if isinstance(frame.get('contact'), dict):
             contacts.append(frame['contact'])

@@ -11,6 +11,14 @@ def frame(time, x=.2, segment='STATIONARY', **extra):
 
 
 class RecordingAnalysisTest(unittest.TestCase):
+    def test_callback_age_only_from_visible_applied_exposure_samples(self):
+        events = [dict(event="overlay_applied", visible=True, exposureToOverlayMs=t)
+                  for t in (105, 115, 182, None, -1, True)]
+        events.append(dict(event="overlay_applied", visible=False, exposureToOverlayMs=999))
+        data = analyze([], events, {})
+        self.assertEqual(dict(samples=3, median=115, p95=182),
+                         data["pipelineTimingMs"]["exposureToOverlayMs"])
+
     def test_raw_frame_segments_and_interruption(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)

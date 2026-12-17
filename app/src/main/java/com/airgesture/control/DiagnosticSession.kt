@@ -3,6 +3,7 @@ package com.airgesture.control
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -57,6 +58,7 @@ internal class DiagnosticSession private constructor(val directory: File, privat
     private var comparisonContext: List<String?>? = null
     private var comparisonTimestamp: Long? = null
     private var comparisonRun: String? = null
+    private var comparisonRunCount = 0
     private val runCounts = mutableMapOf<String, Int>()
     private val pointerRejections = linkedMapOf<String, Int>()
     private var lastVisible: Boolean? = null
@@ -158,15 +160,24 @@ internal class DiagnosticSession private constructor(val directory: File, privat
             val gap = comparisonTimestamp?.let { timestamp - it }
             if (comparisonRun == null || context != comparisonContext || frame.optBoolean("ownerChanged") ||
                 gap == null || gap !in 1L..150L) {
-                val count = (runCounts[segment] ?: 0) + 1
-                runCounts[segment] = count
-                comparisonRun = if (count == 1) segment else "$segment#$count"
+                comparisonRunCount++
+                if (comparisonRunCount <= MAX_SUMMARY_RUNS) {
+                    val count = (runCounts[segment] ?: 0) + 1
+                    runCounts[segment] = count
+                    comparisonRun = if (count == 1) segment else "$segment#$count"
+                } else {
+                    comparisonRun = segment
+                }
             }
             comparisonContext = context
             comparisonTimestamp = timestamp
-            val metrics = lineage.getOrPut(comparisonRun!!) { linkedMapOf() }
-            for ((mode, value) in listOf("current" to current, "vc49" to vc49, "precision" to precision, "classic" to classic)) {
-                if (value != null) metrics.getOrPut(mode) { PointerLineageMetrics() }.sample(measured, value, segment == "STATIONARY")
+            // Long sessions with irregular inference may start a new run on every frame.
+            // Bound both live metrics and the final JSON object graph. Raw logs stay intact.
+            if (comparisonRunCount <= MAX_SUMMARY_RUNS) {
+                val metrics = lineage.getOrPut(comparisonRun!!) { linkedMapOf() }
+                for ((mode, value) in listOf("current" to current, "vc49" to vc49, "precision" to precision, "classic" to classic)) {
+                    if (value != null) metrics.getOrPut(mode) { PointerLineageMetrics() }.sample(measured, value, segment == "STATIONARY")
+                }
             }
         } else {
             comparisonRun = null
@@ -212,7 +223,9 @@ internal class DiagnosticSession private constructor(val directory: File, privat
             metrics.forEach { (mode, values) -> modes.put(mode, JSONObject(values.snapshot() as Map<*, *>)) }
             comparisons.put(segment, modes)
         }
-        summary.put("lineageComparison", comparisons).put("visibilityInterruptions", visibilityInterruptions)
+        summary.put("lineageComparison", comparisons)
+            .put("lineageRunsOmitted", (comparisonRunCount - MAX_SUMMARY_RUNS).coerceAtLeast(0))
+            .put("visibilityInterruptions", visibilityInterruptions)
             .put("pointerRejections", JSONObject(pointerRejections as Map<*, *>))
         val eventFile = File(directory, "events.jsonl")
         val actionSummary = if (eventFile.isFile) eventFile.useLines { lines ->
@@ -228,10 +241,28 @@ internal class DiagnosticSession private constructor(val directory: File, privat
         val temporary = File(directory, "recording.zip.partial")
         ZipOutputStream(temporary.outputStream().buffered()).use { zip ->
             // Preserve the legacy single-stream ZIP contract without a second on-disk copy.
+            zip.setLevel(Deflater.BEST_SPEED)
             zip.putNextEntry(ZipEntry("frames.jsonl"))
-            logs.forEach { log -> log.inputStream().use { it.copyTo(zip) } }
+            val buffer = ByteArray(64 * 1024)
+            var needsSeparator = false
+            logs.forEach { log ->
+                log.inputStream().use { input ->
+                    var firstChunk = true
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        // A torn final line must not corrupt the first record of the next log.
+                        if (firstChunk && needsSeparator) zip.write('\n'.code)
+                        zip.write(buffer, 0, count)
+                        firstChunk = false
+                        needsSeparator = buffer[count - 1] != '\n'.code.toByte()
+                    }
+                }
+            }
             zip.closeEntry()
             directory.walkTopDown().filter { it.isFile && it != bundle && it != temporary && it !in logs }.forEach { file ->
+                // Recompressing already-compressed JPEG samples adds CPU cost during stop.
+                zip.setLevel(if (file.extension == "jpg") Deflater.NO_COMPRESSION else Deflater.BEST_SPEED)
                 zip.putNextEntry(ZipEntry(file.relativeTo(directory).invariantSeparatorsPath))
                 file.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
@@ -242,6 +273,7 @@ internal class DiagnosticSession private constructor(val directory: File, privat
     }
 
     companion object {
+        private const val MAX_SUMMARY_RUNS = 512
         private const val SEGMENT_MS = 120_000L
         private const val FREE_RESERVE = 64L * 1024 * 1024
         const val DEFAULT_LIMIT = 1024L * 1024 * 1024
