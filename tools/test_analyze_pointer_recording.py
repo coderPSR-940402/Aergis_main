@@ -10,6 +10,37 @@ def frame(time, x=.2, segment='STATIONARY', **extra):
                 comparison=dict(mappedTip=p, current=p, vc49=p), **extra)
 
 
+class TouchEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.tap = dict(event="action_requested", action="TAP", requestId=5,
+                        timestampMs=100, visiblePixelX=90.5, visiblePixelY=200)
+        self.down = dict(event="local_touch", phase="DOWN", downTimeMs=200, pixelX=91, pixelY=200)
+        self.hit = dict(event="target_response", downTimeMs=200)
+
+    def check(self, expected, *events):
+        data = analyze([], [self.tap, *events], {})
+        self.assertEqual(expected, [r["evidence"] for r in data["tapEvidence"]])
+
+    def test_response_requires_corresponding_touch(self):
+        self.check(["UNKNOWN"], self.hit)
+        self.check(["TARGET_RESPONSE"], self.hit, self.down)
+        self.check(["LOCAL_DOWN_ONLY"], self.down, dict(self.hit, downTimeMs=201))
+
+    def test_outside_window_and_bad_coordinates(self):
+        for change in [dict(downTimeMs=201), dict(downTimeMs=99), dict(pixelY=202),
+                       dict(pixelX=None), dict(pixelY=True), dict(phase="UP")]:
+            self.check(["UNKNOWN"], None, dict(self.down, **change))
+
+    def test_do_not_credit_overlapping_requests(self):
+        self.check(["AMBIGUOUS", "AMBIGUOUS"], dict(self.tap, requestId=6), self.down, self.hit)
+        self.check(["AMBIGUOUS"], self.down, self.down, self.hit)
+
+    def test_denial_detail(self):
+        e = dict(event="dispatch_denial", requestId=5, reason="SOURCE_EXPIRED", stage="MAIN")
+        self.assertEqual([dict(requestId=5, reason="SOURCE_EXPIRED", stage="MAIN")],
+                         analyze([], [e], {})["dispatchDenials"])
+
+
 class RecordingAnalysisTest(unittest.TestCase):
     def test_callback_age_only_from_visible_applied_exposure_samples(self):
         events = [dict(event="overlay_applied", visible=True, exposureToOverlayMs=t)

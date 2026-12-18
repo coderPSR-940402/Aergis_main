@@ -103,6 +103,44 @@ def metrics(rows, mode, segment):
     }
 
 
+def touch_evidence(events):
+    """Conservative association only. Local touches can also come from a human."""
+    rows = [e for e in events if isinstance(e, dict)]
+    def valid(e, *keys):
+        return all(type(e.get(k)) in (float, int) and math.isfinite(e[k]) for k in keys)
+
+    downs = [e for e in rows if e.get("event") == "local_touch" and e.get("phase") == "DOWN"
+             and valid(e, "downTimeMs", "pixelX", "pixelY")]
+    downs.sort(key=lambda e: e["downTimeMs"])
+    times = [e["downTimeMs"] for e in downs]
+    responses = collections.Counter(e["downTimeMs"] for e in rows
+                                    if e.get("event") == "target_response" and valid(e, "downTimeMs"))
+    candidates = []
+    uses = collections.Counter()
+    for e in rows:
+        if e.get("event") != "action_requested" or e.get("action") != "TAP":
+            continue
+        matches = []
+        if valid(e, "timestampMs", "visiblePixelX", "visiblePixelY"):
+            t = e["timestampMs"]
+            for d in downs[bisect.bisect_left(times, t):bisect.bisect_right(times, t + 100)]:
+                if (abs(d["pixelX"] - e["visiblePixelX"]) <= 1 and
+                        abs(d["pixelY"] - e["visiblePixelY"]) <= 1):
+                    matches.append(d["downTimeMs"])
+        uses.update(matches)
+        candidates.append((e.get("requestId"), matches))
+    result = []
+    for request, matches in candidates:
+        if not matches:
+            status = "UNKNOWN"
+        elif len(matches) != 1 or uses[matches[0]] != 1 or responses[matches[0]] > 1:
+            status = "AMBIGUOUS"
+        else:
+            status = "TARGET_RESPONSE" if responses[matches[0]] else "LOCAL_DOWN_ONLY"
+        result.append(dict(requestId=request, evidence=status))
+    return result
+
+
 def operational_summary(frames, events):
     """Summarize observations independently of optional pointer comparisons."""
     frames = [f for f in frames if isinstance(f, dict)]
@@ -251,6 +289,10 @@ def analyze(frames, events, metadata):
     overlay = [e for e in events if isinstance(e, dict) and e.get("event") == "overlay_applied"]
     return {
         **operational_summary(frames, events),
+        "tapEvidence": touch_evidence(events),
+        "tapEvidenceLimit": "Local DOWN within 0-100 ms and 1 px per axis, response by downTimeMs. Association only.",
+        "dispatchDenials": [{k: e.get(k) for k in ("requestId", "stage", "reason")}
+                            for e in events if isinstance(e, dict) and e.get("event") == "dispatch_denial"],
         "sourceCommit": metadata.get("sourceCommit"), "historicalSource": metadata.get("historicalSource"),
         "frames": len(frames), "invalidOrUncomparedFrames": invalid,
         "unreadableFrameRecords": sum(not isinstance(f, dict) for f in frames),
