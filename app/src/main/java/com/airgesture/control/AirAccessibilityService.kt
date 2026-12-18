@@ -426,10 +426,19 @@ class AirAccessibilityService : AccessibilityService() {
             return scanEvidence.accepts(scanConfirmation, requestedSelection, action, origin, expectedEpoch,
                 SystemClock.elapsedRealtimeNanos())
         }
-        if (!sourceIsFresh() || !isActionAllowed(action, expectedEpoch, origin)) {
+        fun denyDispatch(stage: String, reason: String) {
             recordOutcome(ActionDispatchOutcome.POLICY_DENIED)
-            return
+            if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
+                TestingTools.event("dispatch_denial", org.json.JSONObject()
+                    .put("requestId", feedbackId).put("action", action.name)
+                    .put("stage", stage).put("reason", reason)
+                    .put("expectedEpoch", expectedEpoch).put("observedEpoch", AirRuntime.actionEpoch)
+                    .put("contactFrameId", pointerTapContact?.frameId)
+                    .put("owner", pointerTapContact?.owner))
+            }
         }
+        if (!sourceIsFresh()) return denyDispatch("REQUEST", "SOURCE_EXPIRED")
+        if (!isActionAllowed(action, expectedEpoch, origin)) return denyDispatch("REQUEST", "ACTION_GATE")
         if (protectTouchOwnership && nativeTouchInFlight) {
             recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
             return
@@ -441,8 +450,7 @@ class AirAccessibilityService : AccessibilityService() {
         val display = screenSize()
         val target = if (action.usesPointerTouch) {
             requestedHotspot?.takeIf { it.epoch == dispatchEpoch }?.point ?: run {
-                recordOutcome(ActionDispatchOutcome.POLICY_DENIED)
-                return
+                return denyDispatch("REQUEST", "HOTSPOT_MISSING_OR_WRONG_EPOCH")
             }
         } else display.map(.5f, .5f)
         val targetX = target.x
@@ -453,10 +461,10 @@ class AirAccessibilityService : AccessibilityService() {
             // (for example, after a disarm or protected-screen event). Check
             // again immediately before injecting instead of trusting the frame-time
             // decision above.
-            if (!sourceIsFresh() || !isActionAllowed(action, dispatchEpoch, origin) ||
-                (action.usesPointerTouch && pointerGeneration != pointerCommandGeneration.get())) {
-                recordOutcome(ActionDispatchOutcome.POLICY_DENIED)
-                return@post
+            if (!sourceIsFresh()) return@post denyDispatch("MAIN", "SOURCE_EXPIRED")
+            if (!isActionAllowed(action, dispatchEpoch, origin)) return@post denyDispatch("MAIN", "ACTION_GATE")
+            if (action.usesPointerTouch && pointerGeneration != pointerCommandGeneration.get()) {
+                return@post denyDispatch("MAIN", "POINTER_GENERATION_CHANGED")
             }
             if (protectTouchOwnership && nativeTouchInFlight) {
                 recordOutcome(ActionDispatchOutcome.PLATFORM_REJECTED)
