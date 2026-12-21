@@ -24,7 +24,8 @@ internal class Yuv420Pixels private constructor(
         val yBytes = y.buffer.array(); val yBase = y.buffer.arrayOffset()
         val uBytes = u.buffer.array(); val uBase = u.buffer.arrayOffset()
         val vBytes = v.buffer.array(); val vBase = v.buffer.arrayOffset()
-        val rgbaRow = IntArray(width)
+        val rgbaRow = rowScratch.get()?.takeIf { it.size >= width }
+            ?: IntArray(width).also { rowScratch.set(it) }
         for (row in 0 until height) {
             val yRow = yBase + row * y.rowStride
             val uRow = uBase + (row / 2) * u.rowStride
@@ -45,12 +46,15 @@ internal class Yuv420Pixels private constructor(
                 rgbaRow[column] = r or (g shl 8) or (b shl 16) or (255 shl 24)
             }
             // One bulk native-buffer write per row instead of one JNI write per pixel.
-            pixels.put(rgbaRow)
+            pixels.put(rgbaRow, 0, width)
         }
         target.position(0)
     }
 
     companion object {
+        // One scratch row per conversion worker, never shared by concurrent streams.
+        private val rowScratch = ThreadLocal<IntArray>()
+
         fun requiredBytes(width: Int, height: Int, planes: List<Plane>): Int {
             require(width > 0 && height > 0 && planes.size == 3)
             require(planes[0].pixelStride == 1) { "YUV_420_888 requires planar luma" }
@@ -78,7 +82,10 @@ internal class Yuv420Pixels private constructor(
                 val rowBytes = (columns - 1) * plane.pixelStride + 1
                 val start = target.position()
                 val source = plane.buffer.duplicate().apply { rewind() }
-                for (row in 0 until rows) {
+                if (plane.rowStride == rowBytes) {
+                    source.limit(rowBytes * rows)
+                    target.put(source)
+                } else for (row in 0 until rows) {
                     source.limit(row * plane.rowStride + rowBytes)
                     source.position(row * plane.rowStride)
                     target.put(source)
