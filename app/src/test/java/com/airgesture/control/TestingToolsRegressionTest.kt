@@ -489,4 +489,19 @@ class TestingToolsRegressionTest {
         assertEquals(40f, rect.top, .001f)
         assertEquals(100f, rect.bottom, .001f)
     }
+
+    @Test fun mirrorOnlyTracesFollowPreviewCadence() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        TestingTools.setMirror(true)
+        try {
+            assertTrue(TestingTools.needsFrames(1000))
+            val image = RgbaFrameData(ByteBuffer.allocateDirect(16), 2, 2, 8, 4, 0, 0, "")
+            TestingTools.onFrame(context, image, null, 1000, 0, null, null)
+            assertFalse(TestingTools.needsFrames(1124))
+            assertTrue(TestingTools.needsFrames(1125))
+        } finally {
+            TestingTools.setMirror(false)
+        }
+        assertFalse(TestingTools.needsFrames(1125))
+    }
 }

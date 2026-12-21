@@ -17,6 +17,7 @@ internal class TrackingMirrorView(context: Context) : View(context) {
         set(value) { field = value; invalidate() }
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val landmarkLabels = Array(21) { it.toString() }
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val connections = listOf(0 to 1, 1 to 2, 2 to 3, 3 to 4, 0 to 5, 5 to 6, 6 to 7, 7 to 8,
         5 to 9, 9 to 10, 10 to 11, 11 to 12, 9 to 13, 13 to 14, 14 to 15, 15 to 16,
@@ -99,12 +100,13 @@ internal class TrackingMirrorView(context: Context) : View(context) {
                 if (!point.x.isFinite() || !point.y.isFinite()) return@forEachIndexed
                 val x = rect.left + point.x * rect.width(); val y = rect.top + point.y * rect.height()
                 paint.color = when (index) { 8 -> Color.YELLOW; 4, 12 -> Color.MAGENTA; else -> color }
-                canvas.drawCircle(x, y, (if (index in listOf(4, 8, 12)) 3.5f else 2f) * density, paint)
+                val keyPoint = index == 4 || index == 8 || index == 12
+                canvas.drawCircle(x, y, (if (keyPoint) 3.5f else 2f) * density, paint)
                 // Number every selected landmark; key control points stay numbered on other hands.
-                if (selected || index in listOf(4, 8, 12)) {
+                if (selected || keyPoint) {
                     textPaint.textSize = sp(9f); textPaint.color = Color.WHITE
                     textPaint.setShadowLayer(2 * density, 0f, 0f, Color.BLACK)
-                    canvas.drawText(index.toString(), x + 3 * density, y - 3 * density, textPaint)
+                    canvas.drawText(landmarkLabels.getOrNull(index) ?: index.toString(), x + 3 * density, y - 3 * density, textPaint)
                     textPaint.clearShadowLayer()
                 }
             }

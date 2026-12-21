@@ -36,4 +36,21 @@ class Yuv420PixelsTest {
             }
         }
     }
+
+    @Test fun packedPlanesIgnoreTrailingBytesAndScratchSurvivesResolutionChanges() {
+        for (w in listOf(640, 3, 8)) {
+            val chroma = (w + 1) / 2
+            fun plane(size: Int, stride: Int, value: Int): Yuv420Pixels.Plane {
+                val bytes = ByteBuffer.allocateDirect(size + 9)
+                repeat(size) { bytes.put(value.toByte()) }
+                return Yuv420Pixels.Plane(bytes, stride, 1)
+            }
+            val planes = listOf(plane(w * 2, w, 73), plane(chroma, chroma, 128), plane(chroma, chroma, 128))
+            val pixels = Yuv420Pixels.copy(w, 2, planes, ByteBuffer.allocate(w * 2 + chroma * 2))
+            val target = ByteBuffer.allocateDirect(w * 8)
+            pixels.writeRgba(target)
+            repeat(w * 2) { assertEquals(0xff494949.toInt(), target.getInt(it * 4)) }
+            assertEquals(w * 2, planes.first().buffer.position())
+        }
+    }
 }

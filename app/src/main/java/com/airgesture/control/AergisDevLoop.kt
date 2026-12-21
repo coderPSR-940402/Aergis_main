@@ -38,6 +38,8 @@ internal object AergisDevLoop {
         return runCatching { previous?.stop() }.getOrNull().also { finalizing = it }
     }
 
+    fun isObservingFrames(): Boolean = worker != null
+
     fun sampleFrame(sample: LiveDiagnosticSample, rawX: Float?, rawY: Float?, tracking: Boolean) {
         runCatching { worker?.observe { sample(sample, rawX, rawY, tracking) } }
     }

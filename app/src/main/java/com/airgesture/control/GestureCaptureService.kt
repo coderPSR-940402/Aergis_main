@@ -166,12 +166,19 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis = useCase
+                val order = ExposureOrder()
                 var resolutionReported = false
                 useCase.setAnalyzer(captureExec) { image ->
                     val receivedUptime = android.os.SystemClock.uptimeMillis()
                     PipelineMetrics.shared.recordAnalyzerFrame(receivedUptime)
                     val receivedElapsed = android.os.SystemClock.elapsedRealtime()
                     val frame = try {
+                        // Protect the newest pending frame before an older callback can replace it.
+                        // UNKNOWN clocks retain the engine's session-specific uptime fallback.
+                        if (order.shouldSkip(image.imageInfo.timestamp, engine.cameraTimestampsRealtime)) {
+                            PipelineMetrics.shared.recordOutOfOrderSkip()
+                            return@setAnalyzer
+                        }
                         if (!resolutionReported) {
                             Log.i("GestureCaptureService", "Analysis frame: ${image.width}x${image.height}, rotation=${image.imageInfo.rotationDegrees}")
                             resolutionReported = true
@@ -185,7 +192,10 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     }
                     // Release CameraX before scheduling native work. New arrivals replace the
                     // waiting snapshot while the GPU/diagnostics worker finishes its active one.
-                    if (frame != null) processor.offer(frame)
+                    if (frame != null) {
+                        order.copied(frame.timestampNs, receivedElapsed)
+                        processor.offer(frame)
+                    }
                 }
                 val defaultSession = SessionConfig.Builder(useCase).build()
                 engine.cameraTimestampsRealtime = runCatching {
