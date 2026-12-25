@@ -53,7 +53,15 @@ internal object TestingTools {
     private const val MAX_DURATION_MS = 1_200_000L
     private const val MAX_FRAMES = 36_000
 
-    fun needsFrames(): Boolean = state.value.mirror || state.value.status == RecordingStatus.RECORDING
+    fun needsFrames(timestamp: Long): Boolean {
+        val current = state.value
+        return current.status == RecordingStatus.RECORDING || (current.mirror && previewDue(timestamp))
+    }
+
+    private fun previewDue(timestamp: Long): Boolean {
+        val previous = lastPreview
+        return previous == Long.MIN_VALUE || timestamp - previous >= 125L
+    }
 
     fun setMirror(enabled: Boolean) = synchronized(lock) {
         _state.value = _state.value.copy(mirror = enabled)
@@ -122,7 +130,7 @@ internal object TestingTools {
         val (frameSession, imageDue) = synchronized(lock) {
             session to (session != null && (lastImage == Long.MIN_VALUE || timestamp - lastImage >= 500))
         }
-        val previewDue = state.value.mirror && (lastPreview == Long.MIN_VALUE || timestamp - lastPreview >= 125)
+        val previewDue = state.value.mirror && previewDue(timestamp)
         var bitmap: Bitmap? = null
         var imageError: String? = null
         if (previewDue || imageDue) {

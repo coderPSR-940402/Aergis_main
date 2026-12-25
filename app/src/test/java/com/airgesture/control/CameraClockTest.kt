@@ -66,4 +66,27 @@ class CameraClockTest {
         assertEquals(FrameTimeSource.ANALYZER_UPTIME, CameraClock.detect(0L, 1_000L, 2_000L))
         assertEquals(FrameTimeSource.ANALYZER_UPTIME, CameraClock.detect(ns(5L), 1_000_000L, 2_000_000L))
     }
+
+    @Test fun realtimeBurstKeepsNewestWaitingExposureAndResetsOnRebind() {
+        val order = ExposureOrder()
+        val copied = mutableListOf<Long>()
+        val tasks = ArrayDeque<Runnable>()
+        val seen = mutableListOf<Long>()
+        class Frame(val ms: Long) : AutoCloseable { override fun close() = Unit }
+        val processor = LatestFrameProcessor<Frame>({ tasks.addLast(it) }, { seen.add(it.ms) }, { throw it })
+        for (ms in listOf(12L, 44L, 44L, 30L, 0L)) {
+            if (order.shouldSkip(ns(ms), true)) continue
+            copied.add(ms)
+            order.copied(ns(ms), 50L)
+            processor.offer(Frame(ms))
+        }
+        tasks.single().run()
+        assertEquals(listOf(12L, 44L), copied)
+        assertEquals(listOf(44L), seen)
+        assertTrue(order.shouldSkip(ns(44) + 999_999, true))
+        assertFalse(order.shouldSkip(0L, false))
+        assertFalse(ExposureOrder().shouldSkip(ns(12), true))
+        order.copied(ns(1000), 50L)
+        assertFalse(order.shouldSkip(ns(51), true))
+    }
 }

@@ -43,6 +43,20 @@ internal object CameraClock {
     }
 }
 
+/** Confined to one CameraX analyzer executor and one binding. Only commit successful copies. */
+internal class ExposureOrder {
+    private var newestMs = Long.MIN_VALUE
+
+    fun shouldSkip(timestampNs: Long, realtime: Boolean): Boolean =
+        realtime && (timestampNs <= 0L || timestampNs / 1_000_000L <= newestMs)
+
+    fun copied(timestampNs: Long, receivedElapsedMs: Long) {
+        // A malformed future exposure must not prevent recovery on the next callback.
+        val sampleMs = timestampNs / 1_000_000L
+        if (sampleMs <= receivedElapsedMs && sampleMs > newestMs) newestMs = sampleMs
+    }
+}
+
 /** Wrap the serial analyzer executor so queued time is measured before CameraX calls analyze. */
 internal class CameraAnalyzerExecutor(
     private val delegate: java.util.concurrent.Executor,

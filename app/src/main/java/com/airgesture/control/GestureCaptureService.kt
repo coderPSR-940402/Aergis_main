@@ -166,6 +166,7 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis = useCase
+                val order = ExposureOrder()
                 var resolutionReported = false
                 val analyzer = CameraAnalyzerExecutor(captureExec, android.os.SystemClock::uptimeMillis)
                 var lastArrival: Long? = null
@@ -173,8 +174,16 @@ class GestureCaptureService : Service(), LifecycleOwner {
                 useCase.setAnalyzer(analyzer) { image ->
                     val receivedUptime = android.os.SystemClock.uptimeMillis()
                     val receivedElapsed = android.os.SystemClock.elapsedRealtime()
+                    val arrivalGap = lastArrival?.let { receivedUptime - it }
+                    lastArrival = receivedUptime
                     val frame = try {
                         PipelineMetrics.shared.recordAnalyzerFrame(receivedUptime)
+                        // Protect the newest pending frame before an older callback can replace it.
+                        // UNKNOWN clocks retain the engine's session-specific uptime fallback.
+                        if (order.shouldSkip(image.imageInfo.timestamp, engine.cameraTimestampsRealtime)) {
+                            PipelineMetrics.shared.recordOutOfOrderSkip()
+                            return@setAnalyzer
+                        }
                         if (!resolutionReported) {
                             Log.i("GestureCaptureService", "Analysis frame: ${image.width}x${image.height}, rotation=${image.imageInfo.rotationDegrees}")
                             resolutionReported = true
@@ -191,14 +200,14 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     if (frame == null) {
                         copyFailures++
                     } else {
+                        order.copied(frame.timestampNs, receivedElapsed)
                         frame.analyzerQueueMs = analyzer.delayMs
-                        frame.analyzerGapMs = lastArrival?.let { receivedUptime - it }
+                        frame.analyzerGapMs = arrivalGap
                         frame.copyFailures = copyFailures
                         frame.replacementsBeforeOffer = processor.replacements
                         frame.handoffUptimeMs = android.os.SystemClock.uptimeMillis()
                         processor.offer(frame)
                     }
-                    lastArrival = receivedUptime
                 }
                 val defaultSession = SessionConfig.Builder(useCase).build()
                 engine.cameraTimestampsRealtime = runCatching {

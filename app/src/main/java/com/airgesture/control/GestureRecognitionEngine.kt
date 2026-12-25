@@ -47,6 +47,18 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
     private var patchEpoch = -1L
     private var reacquireFrom: PointerCoordinateMapper.Point? = null
     private var currentPixels: RgbaFrameData? = null
+    private var publishingFrame: CapturedCameraFrame? = null
+    private var pointerAgeMs = -1L
+
+    // Sample the runtime coordinate publication itself. Visibility-only holds and
+    // no-hand results have no new coordinate, and dispatch/rendering happen later.
+    private fun publishCoordinate(x: Float, y: Float, tracking: Boolean) {
+        AirRuntime.setPointerState(x, y, tracking)
+        val frame = publishingFrame ?: return
+        pointerAgeMs = CameraClock.ageMs(timeSource ?: return, frame.timestampNs,
+            frame.receivedUptimeMs, SystemClock.uptimeMillis(), SystemClock.elapsedRealtime())
+    }
+
     private val pointerVisibility = PointerVisibilityGrace()
     private var lastAppliedCalibration: PointerCalibrationProfile? = null
     private var lastCalibrationContext: Triple<ControlHandPreference, Boolean, PointerAnchor>? = null
@@ -145,7 +157,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         var diagnosticError: String? = null
         var measuredInferenceMs = -1L
         var handOnlyInference = false
-        diagnosticTrace = if (TestingTools.needsFrames()) org.json.JSONObject() else null
+        diagnosticTrace = if (TestingTools.needsFrames(diagnosticStartedAt)) org.json.JSONObject() else null
         diagnosticTrace?.put("inputEpoch",frame.inputEpoch)
         lastPipelineAgeMs = -1L
         try {
@@ -211,7 +223,8 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             activeDelegate = if (currentLandmarker != null) handLandmarkerDelegate else recognizerDelegate
             handOnlyInference = currentLandmarker != null
             diagnosticTrace?.put("inferenceMode", if (currentLandmarker != null) "LANDMARKS_ONLY" else "GESTURE_RECOGNIZER")
-            if (closed.get()) return
+            // Model creation can use the remaining age budget. Avoid converting stale YUV.
+            if (closed.get() || discardUnusableExposure()) return
             lastSubmittedTimestampMs = timestamp
             val preStart = SystemClock.uptimeMillis()
             val image = frame.data
@@ -247,6 +260,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 }
                 diagnosticResult = result
                 frameAspectRatio = CameraCoordinateTransform.uprightAspectRatio(image.width, image.height, image.rotationDegrees)
+                pointerAgeMs = -1L
                 currentPixels = image
                 diagnosticOwnerId = null
                 diagnosticFrameGapMs = null
@@ -254,12 +268,15 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 AirAccessibilityService.instance?.setScanExposureClock(captureElapsedNs != null)
                 try {
                     val sampleElapsedMs = captureElapsedNs?.div(1_000_000L) ?: frame.receivedElapsedMs
+                    publishingFrame = frame
                     publishWithAge(result, timestamp, nowIn(source), image.rotationDegrees, frameAge(),
                         frame.inputEpoch, captureElapsedNs, sampleElapsedMs)
                 }
-                finally { currentPixels = null }
-                val decisionEnd = SystemClock.uptimeMillis()
+                finally { currentPixels = null; publishingFrame = null }
+                // End the publication timer before optional gaze and diagnostic work.
+                val publishEnd = SystemClock.uptimeMillis()
                 val decisionAge = frameAge()
+                lastPipelineAgeMs = decisionAge.coerceAtLeast(0L)
                 val gazeState = AirRuntime.state.value
                 val gazeCapture = gazeCaptureId
                 if (!closed.get() && gazeCapture != null && frame.inputEpoch == gazeState.inputEpoch) {
@@ -271,11 +288,9 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                     } else null
                     GazeLab.offer(gazeCapture, context, image, timestamp, frameAge(), live, gazeState.pointerTracking)
                 }
-                val publishEnd = SystemClock.uptimeMillis()
-                lastPipelineAgeMs = frameAge().coerceAtLeast(0L)
                 metrics.recordFrame(publishEnd, frameAgeAtStart, preEnd - preStart,
-                    inferenceMs, publishEnd - inferenceEnd, lastPipelineAgeMs)
-                runCatching {
+                    inferenceMs, publishEnd - inferenceEnd, pointerAgeMs)
+                if (AergisDevLoop.isObservingFrames()) runCatching {
                     val observed = AirRuntime.state.value
                     AergisDevLoop.sampleFrame(LiveDiagnosticSample(publishEnd, System.currentTimeMillis(),
                         frameId = timestamp, sessionEpoch = observed.actionEpoch, inputEpoch = frame.inputEpoch,
@@ -299,12 +314,13 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                     // analyzer. This only times lazy pixel preparation in our worker.
                     .put("workerPixelPreparationMs", pixelsReady - preStart)
                     .put("mpImageBuildMs", preEnd - pixelsReady)
-                    .put("decisionMs", decisionEnd - inferenceEnd)
+                    .put("decisionMs", publishEnd - inferenceEnd)
                     .put("ageAtDecisionMs", decisionAge)
                     .put("sensorDeliveryMs", sensorDeliveryMs ?: org.json.JSONObject.NULL)
                     .put("workerQueueMs", workerQueueMs)
                     .put("preprocessMs", preEnd - preStart).put("inferenceMs", inferenceMs)
-                    .put("publishMs", publishEnd - inferenceEnd).put("frameToPointerMs", lastPipelineAgeMs))
+                    .put("publishMs", publishEnd - inferenceEnd).put("frameToPointerMs",
+                        if (pointerAgeMs >= 0L) pointerAgeMs else org.json.JSONObject.NULL))
             } finally {
                 mpImage.close()
             }
@@ -331,7 +347,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         } finally {
             synchronized(this) {
                 val image = diagnosticImage
-                if (!closed.get() && image != null && TestingTools.needsFrames()) runCatching {
+                if (!closed.get() && image != null && TestingTools.needsFrames(diagnosticStartedAt)) runCatching {
                     TestingTools.onFrame(context, image, diagnosticResult, diagnosticStartedAt,
                         measuredInferenceMs, diagnosticTrace, diagnosticError,
                         lastPipelineAgeMs)
@@ -928,7 +944,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 PipelineMetrics.shared.recordRejection("POINTER_OUTLIER_${comparison.precisionRejection.name}")
             }
             AirRuntime.pointerFeedback = if (targetTrusted) PointerFeedback.TRACKING else PointerFeedback.COASTING
-            AirRuntime.setPointerState(stabilized.x, stabilized.y, targetTrusted)
+            publishCoordinate(stabilized.x, stabilized.y, targetTrusted)
             // Contact owns its command channel until separation. In drag mode
             // release is a discrete edge, never an aim sample or a second tap.
             if (dragMode && pinchDragRequested && !processed.isPinchPressed) {
@@ -1231,7 +1247,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             AirRuntime.setRawPointerState(upright.x, upright.y, false)
             reacquireFrom = mapped
             pointerVisibility.record(mapped, now)
-            AirRuntime.setPointerState(mapped.x, mapped.y, false)
+            publishCoordinate(mapped.x, mapped.y, false)
             AirRuntime.pointerFeedback = PointerFeedback.COASTING
             AirAccessibilityService.instance?.updatePointer(mapped.x, mapped.y, true, false)
             PipelineMetrics.shared.recordCursorUpdate(SystemClock.uptimeMillis())
@@ -1246,7 +1262,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 sampledAtMs ?: lastSubmittedTimestampMs, gaze = null, display = gazeDisplay)
             AirRuntime.setRawPointerState(palmMotion.x, palmMotion.y, false)
             reacquireFrom = mapped
-            AirRuntime.setPointerState(mapped.x, mapped.y, false)
+            publishCoordinate(mapped.x, mapped.y, false)
             AirRuntime.pointerFeedback = PointerFeedback.COASTING
             pointerVisibility.record(mapped, now)
             AirAccessibilityService.instance?.updatePointer(mapped.x, mapped.y, true, false)
