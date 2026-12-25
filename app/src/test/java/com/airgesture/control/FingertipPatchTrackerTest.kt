@@ -2,6 +2,80 @@ package com.airgesture.control
 import org.junit.Assert.*
 import org.junit.Test
 class FingertipPatchTrackerTest {
+    // Smooth sampled noise gives a unique feature that can be translated continuously.
+    private val smooth by lazy {
+        val weights = intArrayOf(1, 4, 6, 4, 1)
+        FloatArray(120 * 120) { i ->
+            val x = i % 120
+            val y = i / 120
+            var total = 0f
+            for (dy in -2..2) for (dx in -2..2) {
+                total += weights[dx + 2] * weights[dy + 2] *
+                    texture((x + dx).coerceIn(0, 119), (y + dy).coerceIn(0, 119))
+            }
+            total / 256f
+        }
+    }
+
+    private fun translated(x: Int, y: Int, dx: Float = 0f, dy: Float = 0f): Float {
+        val sx = (x - dx).coerceIn(0f, 119f)
+        val sy = (y - dy).coerceIn(0f, 119f)
+        val ix = sx.toInt()
+        val iy = sy.toInt()
+        val fx = sx - ix
+        val fy = sy - iy
+        val nx = (ix + 1).coerceAtMost(119)
+        val ny = (iy + 1).coerceAtMost(119)
+        val top = (1 - fx) * smooth[iy * 120 + ix] + fx * smooth[iy * 120 + nx]
+        val bottom = (1 - fx) * smooth[ny * 120 + ix] + fx * smooth[ny * 120 + nx]
+        return (1 - fy) * top + fy * bottom
+    }
+
+    @Test fun fractionalTranslationsImproveOnIntegerRoundingInBothDirections() {
+        val tracker = FingertipPatchTracker()
+        tracker.seed(120, 120, 60, 60) { x, y -> translated(x, y) }
+        for ((dx, dy) in listOf(.35f to -.3f, -3.4f to 2.3f, .35f to -.3f)) {
+            val point = requireNotNull(tracker.track(120, 120) { x, y -> translated(x, y, dx, dy) })
+            assertEquals(60 + dx, point.x * 120, .20f)
+            assertEquals(60 + dy, point.y * 120, .20f)
+        }
+    }
+
+    @Test fun fractionalHoldStaysStillAndFineMotionEventuallyAdvances() {
+        val tracker = FingertipPatchTracker()
+        tracker.seed(120, 120, 60, 60) { x, y -> translated(x, y) }
+        fun observe(dx: Float, noisePhase: Int) = requireNotNull(tracker.track(120, 120) { x, y ->
+            translated(x, y, dx, .3f) + ((x + y + noisePhase) % 3 - 1) * .15f
+        })
+        val held = observe(.4f, 0)
+        for (phase in 1..6) assertEquals(held, observe(.4f, phase))
+        var moved = held
+        for (step in 1..36) moved = observe(.4f + .025f * step, step)
+        assertTrue((moved.x - held.x) * 120 > .6f)
+    }
+
+    @Test fun clippedPeakKeepsIntegerPositionAndInvalidTextureCannotSeed() {
+        val tracker = FingertipPatchTracker()
+        tracker.seed(120, 120, 0, 60) { x, y -> translated(x, y) }
+        val edge = requireNotNull(tracker.track(120, 120) { x, y -> translated(x, y, 0f, .25f) })
+        assertEquals(0f, edge.x, 0f)
+        assertEquals(.5f, edge.y, 0f)
+        tracker.seed(120, 120, 60, 60) { _, _ -> Float.NaN }
+        assertFalse(tracker.hasReference)
+    }
+
+    @Test fun nearPerfectStationaryMatchDoesNotTurnSensorNoiseIntoMotion() {
+        val tracker = FingertipPatchTracker()
+        tracker.seed(120, 120, 60, 60) { x, y -> translated(x, y) }
+        for (frame in 0..3) {
+            val point = requireNotNull(tracker.track(120, 120) { x, y ->
+                translated(x, y) + ((x + y + frame) % 3 - 1) * .15f
+            })
+            assertEquals(.5f, point.x, 0f)
+            assertEquals(.5f, point.y, 0f)
+        }
+    }
+
     @Test fun normalizedRightAndBottomEndpointsCanRecoverBackIntoTheImage() {
         for ((nx,ny,dx,dy) in listOf(
             listOf(1f,.5f,-3f,0f), listOf(.5f,1f,0f,-3f), listOf(1f,1f,-3f,-3f))) {

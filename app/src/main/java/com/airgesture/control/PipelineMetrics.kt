@@ -30,11 +30,7 @@ internal class PipelineMetrics(private val window: Int = 240) {
         private var next = 0
         private var count = 0
         fun add(v: Long) { values[next] = v; next = (next + 1) % values.size; if (count < values.size) count++ }
-        fun stat(): Stat {
-            if (count == 0) return Stat(0, 0, 0)
-            val copy = values.copyOf(count).also { it.sort() }
-            return Stat(copy[(count - 1) / 2], copy[((count - 1) * 95) / 100], copy[count - 1])
-        }
+        fun samples() = values.copyOf(count)
         fun clear() { next = 0; count = 0 }
     }
 
@@ -76,7 +72,8 @@ internal class PipelineMetrics(private val window: Int = 240) {
         preprocess.add(preprocessMs.coerceAtLeast(0L))
         inference.add(inferenceMs.coerceAtLeast(0L))
         publish.add(publishMs.coerceAtLeast(0L))
-        total.add(frameToPointerMs.coerceAtLeast(0L))
+        // A negative sample denotes a result without a coordinate publication.
+        if (frameToPointerMs >= 0L) total.add(frameToPointerMs)
     }
 
     @Synchronized fun recordAcceptedPointer(nowMs: Long) = accepted.mark(nowMs)
@@ -84,10 +81,35 @@ internal class PipelineMetrics(private val window: Int = 240) {
     @Synchronized fun recordOutOfOrderSkip() { outOfOrder++ }
     @Synchronized fun recordRejection(reason: String) { rejections[reason] = (rejections[reason] ?: 0L) + 1L }
 
-    @Synchronized fun snapshot(nowMs: Long) = Snapshot(
-        frameAge.stat(), preprocess.stat(), inference.stat(), publish.stat(), total.stat(),
-        analyzer.hz(nowMs), results.hz(nowMs), accepted.hz(nowMs), cursor.hz(nowMs),
-        outOfOrder, HashMap(rejections))
+    private fun LongArray.stat(): Stat {
+        if (isEmpty()) return Stat(0, 0, 0)
+        sort()
+        return Stat(this[lastIndex / 2], this[lastIndex * 95 / 100], last())
+    }
+
+    fun snapshot(nowMs: Long): Snapshot {
+        // Take one consistent copy, then sort without blocking analyzer/worker writes.
+        val ageSamples: LongArray
+        val preprocessSamples: LongArray
+        val inferenceSamples: LongArray
+        val publishSamples: LongArray
+        val totalSamples: LongArray
+        val rates: FloatArray
+        val skipped: Long
+        val reasons: Map<String, Long>
+        synchronized(this) {
+            ageSamples = frameAge.samples()
+            preprocessSamples = preprocess.samples()
+            inferenceSamples = inference.samples()
+            publishSamples = publish.samples()
+            totalSamples = total.samples()
+            rates = floatArrayOf(analyzer.hz(nowMs), results.hz(nowMs), accepted.hz(nowMs), cursor.hz(nowMs))
+            skipped = outOfOrder
+            reasons = HashMap(rejections)
+        }
+        return Snapshot(ageSamples.stat(), preprocessSamples.stat(), inferenceSamples.stat(),
+            publishSamples.stat(), totalSamples.stat(), rates[0], rates[1], rates[2], rates[3], skipped, reasons)
+    }
 
     @Synchronized fun reset() {
         frameAge.clear(); preprocess.clear(); inference.clear(); publish.clear(); total.clear()

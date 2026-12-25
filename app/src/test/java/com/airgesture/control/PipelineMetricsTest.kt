@@ -38,4 +38,13 @@ class PipelineMetricsTest {
         assertEquals(1L, snapshot.outOfOrderSkipped)
         assertTrue(snapshot.summary().contains("frame→pointer"))
     }
+
+    @Test fun noCoordinateResultsCountAsInferenceWithoutDilutingPointerLatency() {
+        val metrics = PipelineMetrics(window = 4)
+        metrics.recordFrame(1, 1, 1, 5, 2, 17)
+        repeat(4) { metrics.recordFrame(2L + it, 2, 3, 8, 4, -1) }
+        val snapshot = metrics.snapshot(6)
+        assertEquals(PipelineMetrics.Stat(17, 17, 17), snapshot.frameToPointer)
+        assertEquals(PipelineMetrics.Stat(8, 8, 8), snapshot.inference)
+    }
 }
