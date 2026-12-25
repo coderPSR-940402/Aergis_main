@@ -177,6 +177,16 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraX")
 
     implementation("com.google.mediapipe:tasks-vision:1.0.0")
+    // MediaPipe references javax.annotation.Nullable, which newer Guava releases no longer supply.
+    implementation("com.google.code.findbugs:jsr305:3.0.2")
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("MediaPipe requests a version affected by GHSA-xxph-c9ww-hj94")
+        }
+        implementation("com.google.protobuf:protobuf-javalite:4.27.5") {
+            because("MediaPipe requests a version affected by GHSA-735f-pc8j-v9w8")
+        }
+    }
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     // Native Compose navigation and mapping-draft regression tests (no runtime dependency).

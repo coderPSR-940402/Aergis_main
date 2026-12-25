@@ -26,11 +26,12 @@ The version values above describe the current project configuration. **They are 
 
 ## Build reference and functional baseline
 
-`baseline-successful-apk` tracks the **newest successful APK-producing Aergis CI build on `main`**. It is a build reference. The functional baseline additionally requires explicit device confirmation tied to the exact APK, commit and CI run; see [the evidence ledger](docs/EVIDENCE_LEDGER.md). CI success alone does not establish usability or release readiness.
+| Baseline | GitHub reference | What it establishes |
+|---|---|---|
+| Latest CI-verified APK | [`baseline-successful-apk`](https://github.com/coderPSR-940402/Aergis_main/tree/baseline-successful-apk) · [APK-producing runs on `main`](https://github.com/coderPSR-940402/Aergis_main/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) | The newest APK build on `main` that passed the checks below and advanced the baseline. Match the run's commit to the baseline branch before downloading its artifact. |
+| Last recorded device acceptance | [`known-good/commit-50`](https://github.com/coderPSR-940402/Aergis_main/tree/known-good/commit-50) · [Device evidence ledger](docs/EVIDENCE_LEDGER.md#baseline-identity-and-authority) | The ledger links the owner's acceptance to CI #50. The installed APK checksum was not recorded. This is a historical rollback reference. |
 
-GitHub reference:
-
-`baseline-successful-apk`
+Record new device acceptance with the exact APK checksum, source commit, CI run, and device test results before updating the functional baseline.
 
 That reference is advanced automatically only after the CI workflow has successfully:
 
@@ -154,8 +155,12 @@ pinch activation uses the highlighted selection rather than stale coordinates.
 Both channels still require armed control and an allowed foreground context.
 
 The detector requires observed opening before contact, contact confirmation and
-separation before another click. The cursor anchors around contact. Pointer
-travel or held pinch contact does not automatically start scrolling or dragging.
+separation before another click. The cursor anchors around contact. By default,
+a confirmed pinch taps immediately, even if you keep your fingertips together.
+With **Hold to drag** enabled, separate after a quick pinch to tap. For a drag,
+keep thumb and middle fingertips together until pickup, then move and separate
+to drop. [Timing and verification notes](docs/pinch-intent.md) cover slow cameras
+and lost tracking.
 Mapped classifier commands are suppressed during pointer pinch evidence; a
 consumed occurrence needs genuine neutral evidence before it can fire again.
 
@@ -181,12 +186,12 @@ value for compatibility, not a current pinch-to-long-press feature.
 **PRECISION** is the default pointer mode. It smooths stationary hand noise,
 responds faster to consistent fine aiming and deliberate travel, and holds an
 isolated large jump until another measurement confirms it. It does not predict
-positions beyond the observed target. **CURRENT** and **VC49** remain selectable
+positions beyond the observed target. **CURRENT**, **VC49** and **CLASSIC** remain selectable
 in Testing Tools for comparison.
 
 Pinch and pose distances account for the upright camera image's aspect ratio.
-Ordinary pointer movement cannot arm a precision drag; the mapped drag command
-starts and releases it. Disabling the pointer blocks late coordinate touch
+Ordinary pointer movement cannot arm a precision drag. The mapped drag command
+works independently of **Hold to drag**. Disabling the pointer blocks late coordinate touch
 dispatch and native drag continuation.
 
 Synthetic 15/30/60 fps replays show 21–27% less stationary jitter and 80–95% less
@@ -200,7 +205,10 @@ reproduction and device validation.
 Use **Calibrate → Saved recordings** to open older reports or recover an interrupted
 recording after relaunch. Recovery preserves the original metadata, frame/event
 logs and sampled images; it rebuilds PDF/ZIP exports and marks unavailable counters
-as unknown. Nothing is automatically deleted. Save the ZIP to retain camera samples.
+as unknown. After a successful export, Aergis removes recordings older than 30 days and then
+removes the oldest recordings until at most 20 sessions and 100 MiB remain.
+The just-exported session stays available even if it alone exceeds the limit.
+Save the ZIP outside Aergis to keep the recording and its camera samples.
 
 `python3 tools/analyze_pointer_recording.py recording.zip` accepts recovered logs
 with incomplete records and reports the unreadable counts. Comparison metrics are
@@ -209,7 +217,7 @@ tracking gaps or changes in owner, calibration, filter, action epoch or rotation
 Relabel when changing stationary targets. FAST first-arrival time is a response
 proxy, not sustained settling or camera-to-display latency.
 
-New recordings compare PRECISION, CURRENT and VC49 from the same measured input.
+New recordings compare PRECISION, CURRENT, VC49 and CLASSIC from the same measured input.
 Older two-filter recordings still open and analyze normally; comparisons split
 when the set of recorded candidates changes.
 
@@ -218,6 +226,16 @@ APK model/package checks and preview signing regression suite.
 
 Device-motion sensing is removed. Aergis does not register gyroscope or accelerometer listeners, collect device-motion readings, or pause pointer, pinch, gesture actions or calibration based on phone movement. Camera/display orientation mapping still keeps screen coordinates aligned.
 
+
+## Galaxy A54 verification
+
+Use the signed debug APK from the matching Aergis CI run. Record the APK checksum, commit, run, installed version code, Android build, and test conditions.
+
+1. **Pointer and drag.** Calibrate Fingertip and Palm separately. With each mode, aim at center and edge targets. Start a pinch drag in a harmless test surface, move continuously, and release. Repeat while breaking and restoring tracking. Record drag interruptions, unexpected actions, and pointer jumps on reacquisition.
+2. **Gaze assist.** Validate Gaze Lab calibration and use Fingertip mode. Repeat the same target sequence with assist on and off. Alternate which setting goes first and keep distance, lighting, and orientation consistent. Record attempts, misses, and time to target for each setting, plus any jumps when gaze drops out.
+3. **Accessibility.** With TalkBack and Switch Access tested separately, open Controls, Precision tools, and Gaze Lab. Check that switches have a single actionable control and announce their state. Rotate and return to the app. Use Pause and Stop during an active gesture and check for delayed or repeated touch after recovery.
+
+Link results to the matching build in the [evidence ledger](docs/EVIDENCE_LEDGER.md).
 
 ## Gaze-assisted aiming
 

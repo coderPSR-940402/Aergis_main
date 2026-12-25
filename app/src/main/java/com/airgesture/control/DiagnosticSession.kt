@@ -23,7 +23,8 @@ internal class DiagnosticSession private constructor(val directory: File, privat
     private var firstTimestamp: Long? = null
     private var previousTimestamp: Long? = null
     private var maximumGap = 0L
-    private var inferenceTotal = 0L
+    private var inferenceSamples = 0
+    private var inferenceTotal = 0.0
     private var inferenceMax = 0L
     private var lastFrame: JSONObject? = null
     private val reasons = linkedMapOf<String, Int>()
@@ -76,9 +77,13 @@ internal class DiagnosticSession private constructor(val directory: File, privat
         if (firstTimestamp == null) firstTimestamp = timestamp
         previousTimestamp?.let { maximumGap = maxOf(maximumGap, timestamp - it) }
         previousTimestamp = timestamp
-        val inference = frame.optLong("inferenceMs").coerceAtLeast(0L)
-        inferenceTotal += inference
-        inferenceMax = maxOf(inferenceMax, inference)
+        // Schema 1's top-level duration also included setup, publication and diagnostics.
+        val timing = frame.optJSONObject("timing") ?: frame.takeIf { metadata.optInt("schema") >= 2 }
+        timing?.optLong("inferenceMs", -1L)?.takeIf { it >= 0L }?.let { duration ->
+            inferenceSamples++
+            inferenceTotal += duration
+            inferenceMax = maxOf(inferenceMax, duration)
+        }
         val reason = frame.optString("reason", "UNKNOWN")
         reasons[reason] = (reasons[reason] ?: 0) + 1
         val pointer = frame.optJSONObject("pointer")
@@ -108,7 +113,7 @@ internal class DiagnosticSession private constructor(val directory: File, privat
         val classic = point("classic")
         if (measured != null && current != null && vc49 != null) {
             val segment = frame.optString("testSegment", "UNLABELLED")
-            val context = listOf("testSegment", "filterMode", "commandOwnerId", "calibration", "actionEpoch", "rotation")
+            val context = listOf("testSegment", "filterMode", "commandOwnerId", "pointerAnchor", "calibration", "actionEpoch", "rotation")
                 .map { key -> frame.opt(key)?.takeUnless { it == JSONObject.NULL }?.toString() } + (precision != null).toString() + (classic != null).toString()
             val gap = comparisonTimestamp?.let { timestamp - it }
             if (comparisonRun == null || context != comparisonContext || frame.optBoolean("ownerChanged") ||
@@ -149,8 +154,9 @@ internal class DiagnosticSession private constructor(val directory: File, privat
         val summary = JSONObject().put("frames", frames).put("tracked", tracked).put("cameraSamples", images)
             .put("durationMs", (stoppedAt - startedAt).coerceAtLeast(0L))
             .put("trackingPercent", if (frames == 0) 0.0 else tracked * 100.0 / frames)
-            .put("maximumFrameGapMs", maximumGap).put("meanInferenceMs", if (frames == 0) 0.0 else inferenceTotal.toDouble() / frames)
-            .put("maximumInferenceMs", inferenceMax).put("reasons", JSONObject(reasons as Map<*, *>))
+            .put("maximumFrameGapMs", maximumGap).put("inferenceSamples", inferenceSamples)
+            .put("meanInferenceMs", if (inferenceSamples == 0) JSONObject.NULL else inferenceTotal / inferenceSamples)
+            .put("maximumInferenceMs", if (inferenceSamples == 0) JSONObject.NULL else inferenceMax).put("reasons", JSONObject(reasons as Map<*, *>))
             .put("heatmap", JSONArray(heatmap.toList())).put("droppedRecords", if (recovered) JSONObject.NULL else droppedRecords)
             .put("imageFailures", if (recovered) JSONObject.NULL else imageFailures).put("stopReason", stopReason)
             .put("recovered", recovered).put("unreadableFrameRecords", unreadableFrameRecords)

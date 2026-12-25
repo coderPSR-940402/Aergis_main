@@ -5,17 +5,19 @@ import kotlin.math.sqrt
 /** Immutable fingertip appearance: motion-only fallback, no template drift or age expiry. */
 internal class FingertipPatchTracker {
     data class Point(val x: Float, val y: Float)
+    private val patch = FloatArray(81)
+    private var referenceEnergy = 0f
     private var template: FloatArray? = null
     private var x = 0
     private var y = 0
     private var width = 0
     private var height = 0
+    private var reportedX = Float.NaN
+    private var reportedY = Float.NaN
     private var tipOffsetX = 0
     private var tipOffsetY = 0
     val hasReference: Boolean get() = template != null
     private val scores = FloatArray((2 * MAX_SEARCH_RADIUS + 1) * (2 * MAX_SEARCH_RADIUS + 1))
-    private val xs = IntArray(scores.size)
-    private val ys = IntArray(scores.size)
     private val searchPixels = FloatArray((2 * MAX_SEARCH_RADIUS + 17) * (2 * MAX_SEARCH_RADIUS + 17))
 
     /** Seed from model image coordinates before any rotation or screen mapping. */
@@ -35,8 +37,9 @@ internal class FingertipPatchTracker {
         // fingertip offset. Do not clamp the reported fingertip to the patch center.
         val cx = px.coerceIn(8, w - 9)
         val cy = py.coerceIn(8, h - 9)
-        val patch = sample(cx, cy, luminance)
-        if (energy(patch) < 1000f) return
+        sample(cx, cy, luminance)
+        referenceEnergy = patch.sumOf { (it * it).toDouble() }.toFloat()
+        if (!referenceEnergy.isFinite() || referenceEnergy < 1000f) return
         tipOffsetX = px - cx; tipOffsetY = py - cy
         template = patch; x = cx; y = cy; width = w; height = h
     }
@@ -45,7 +48,6 @@ internal class FingertipPatchTracker {
         if (w != width || h != height) { reset(); return null }
         var best = -1f; var bx = x; var by = y
         var count = 0
-        val referenceEnergy = energy(reference)
         // Keep the small-image contract while permitting normal fingertip travel
         // between slower inference results on the actual camera stream.
         val radius = maxOf(24, minOf(MAX_SEARCH_RADIUS, w / 10, h / 10))
@@ -68,26 +70,75 @@ internal class FingertipPatchTracker {
                 }
                 val denominator = sqrt(referenceEnergy * (square-sum*sum/81f).coerceAtLeast(0f))
                 val score = if (denominator > 1f) dot / denominator else -1f
-                xs[count]=cx; ys[count]=cy; scores[count++]=score
+                scores[count++] = score
                 if (score > best) { best = score; bx = cx; by = cy }
             }
         var second = -1f
-        for (i in 0 until count) if ((xs[i]-bx)*(xs[i]-bx)+(ys[i]-by)*(ys[i]-by) >= 64)
-            second = maxOf(second,scores[i])
+        var index = 0
+        for (cy in minY..maxY) {
+            val dy = cy - by
+            for (cx in minX..maxX) {
+                val dx = cx - bx
+                if (dx * dx + dy * dy >= 64) second = maxOf(second, scores[index])
+                index++
+            }
+        }
         if (best < .92f || best - second < .08f) { reset(); return null }
-        if (bx + tipOffsetX !in 0 until w || by + tipOffsetY !in 0 until h) { reset(); return null }
+        val tipX = bx + tipOffsetX
+        val tipY = by + tipOffsetY
+        if (tipX !in 0 until w || tipY !in 0 until h) { reset(); return null }
+        // Keep the integer search center so interpolation cannot accumulate drift.
         x = bx; y = by
-        return Point((x + tipOffsetX).toFloat()/w, (y + tipOffsetY).toFloat()/h)
+        if (best < EXACT_MATCH && bx > minX && bx < maxX && by > minY && by < maxY) {
+            val stride = maxX - minX + 1
+            val peak = (by - minY) * stride + bx - minX
+            val dx = peakOffset(scores[peak - 1], best, scores[peak + 1])
+            val dy = peakOffset(scores[peak - stride], best, scores[peak + stride])
+            val refinedX = tipX + dx
+            val refinedY = tipY + dy
+            if (refinedX in 0f..(w - 1).toFloat() && refinedY in 0f..(h - 1).toFloat()) {
+                // Reference the last reported position so sustained fine motion accumulates.
+                val moveX = refinedX - reportedX
+                val moveY = refinedY - reportedY
+                if (moveX * moveX + moveY * moveY <= HOLD_RADIUS_PX * HOLD_RADIUS_PX)
+                    return Point(reportedX / w, reportedY / h)
+                reportedX = refinedX
+                reportedY = refinedY
+                return Point(refinedX / w, refinedY / h)
+            }
+        }
+        reportedX = tipX.toFloat()
+        reportedY = tipY.toFloat()
+        return Point(reportedX / w, reportedY / h)
     }
-    private fun sample(x: Int, y: Int, lum: (Int,Int)->Float): FloatArray {
-        val values = FloatArray(81); var i=0
-        for (dy in -8..8 step 2) for (dx in -8..8 step 2) values[i++] = lum(x+dx,y+dy)
-        val mean=values.average().toFloat()
-        for (j in values.indices) values[j]-=mean
-        return values
-    }
-    private fun energy(p: FloatArray): Float = p.sumOf { (it*it).toDouble() }.toFloat()
-    fun reset() { template=null }
 
-    private companion object { const val MAX_SEARCH_RADIUS = 64 }
+    /** Vertex of the parabola through three adjacent normalized correlation scores. */
+    private fun peakOffset(left: Float, center: Float, right: Float): Float {
+        // -1 is the undefined-correlation sentinel for a flat neighboring patch.
+        if (left <= -1f || right <= -1f || left >= center || right >= center) return Float.NaN
+        val curvature = (center - left) + (center - right)
+        if (curvature < MIN_CURVATURE) return Float.NaN
+        val offset = (right - left) / (2f * curvature)
+        return if (offset in -0.5f..0.5f) offset else Float.NaN
+    }
+
+    private fun sample(x: Int, y: Int, lum: (Int, Int) -> Float) {
+        var i = 0
+        for (dy in -8..8 step 2) for (dx in -8..8 step 2) patch[i++] = lum(x + dx, y + dy)
+        val mean = patch.average().toFloat()
+        for (j in patch.indices) patch[j] -= mean
+    }
+    fun reset() {
+        template = null
+        reportedX = Float.NaN
+        reportedY = Float.NaN
+    }
+
+    private companion object {
+        const val MAX_SEARCH_RADIUS = 64
+        // Interpolating an effectively perfect integer match amplifies noise at rest.
+        const val EXACT_MATCH = .995f
+        const val HOLD_RADIUS_PX = .08f
+        const val MIN_CURVATURE = .001f
+    }
 }

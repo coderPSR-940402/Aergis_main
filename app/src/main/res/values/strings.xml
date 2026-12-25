@@ -44,7 +44,7 @@
     <string name="diagnostics_accepted">accepted</string>
     <string name="diagnostics_rejected">rejected</string>
     <string name="diagnostics_dispatch_counts">Dispatch outcomes: %1$d completed • %2$d cancelled • %3$d rejected • %4$d policy-denied • %5$d submitted • %6$d unavailable • %7$d failed</string>
-    <string name="diagnostics_privacy_note">This summary shows counts and reasons. If you start a recording in Testing Tools, Aergis saves sampled camera images, hand landmarks, and gesture and action data on this device. Saving or sharing an export creates a copy outside Aergis.</string>
+    <string name="diagnostics_privacy_note">This summary shows counts and reasons. If you start a recording in Testing Tools, Aergis saves sampled camera images, hand landmarks, and gesture and action data on this device. Older recordings are removed after 30 days or when storage limits are reached during export. Save the ZIP outside Aergis to keep a copy.</string>
     <string name="pointer_anchor_title">Pointer tracking point</string>
     <string name="pointer_anchor_fingertip">Index fingertip</string>
     <string name="pointer_anchor_palm">Palm</string>
@@ -80,6 +80,7 @@
     <string name="vision_error_title">Vision error</string>
     <string name="session_start_error_title">Cannot start session</string>
     <string name="camera_permission_required">Camera permission is required to start capture.</string>
+    <string name="camera_start_rejected">Android blocked camera access. Keep Aergis open, check camera permission and try again.</string>
     <string name="mapping_thumb_up">Thumb up</string>
     <string name="mapping_victory">Victory / peace</string>
     <string name="mapping_open_palm">Open palm</string>
@@ -96,7 +97,7 @@
     <string name="action_long_press">Long press</string>
     <string name="action_scroll_up">Scroll up</string>
     <string name="action_scroll_down">Scroll down</string>
-    <string name="calibration_context">Profile: %1$s hand • %2$s</string>
+    <string name="calibration_context">Profile: %1$s hand • %2$s • %3$s</string>
     <string name="orientation_portrait">Portrait</string>
     <string name="orientation_landscape">Landscape</string>
     <string name="calibration_reach_guidance">Comfortable Reach maps a smaller camera area to the whole screen. If the pointer still disappears near the bottom, reduce Bottom reach. Changes apply live.</string>
@@ -140,7 +141,7 @@
     <string name="testing_saved">Report saved</string>
     <string name="testing_start_camera">Start the camera session to enable the mirror and recording.</string>
     <string name="testing_filter_mode">Pointer filter: %1$s • switch</string>
-    <string name="testing_filter_description">Precision steadies aim and responds faster to deliberate movement. Switch to Current or VC49 to compare; recordings preserve all three outputs.</string>
+    <string name="testing_filter_description">Precision steadies aim and responds faster to deliberate movement. Switch to Current, VC49 or Classic to compare. Recordings preserve all four outputs.</string>
     <string name="testing_segment">Test segment: %1$s • next</string>
     <string name="ui_brand">AERGIS</string>
     <string name="ui_brand_subtitle">AIR GESTURE CONTROL</string>
@@ -357,7 +358,7 @@
     <string name="capture_notification_pause">Pause controls</string>
     <string name="capture_notification_stop">Stop capture</string>
     <string name="pointer_dragging">Hold to drag</string>
-    <string name="pointer_dragging_help">Keep thumb and middle fingertips together to hold and move an item. Separate them to drop. Turn off for ordinary pinch taps.</string>
+    <string name="pointer_dragging_help">Touch thumb and middle fingertips briefly and separate to tap. Keep them together until pickup, then move and separate to drop. Turn off for immediate taps.</string>
     <string name="pointer_classic_smooth">Classic smooth</string>
     <string name="pointer_classic_smooth_help">Try the pointer smoothing from the older app. Turn off to return to Precision.</string>
     <string name="gaze_lab_title">Gaze Lab</string>

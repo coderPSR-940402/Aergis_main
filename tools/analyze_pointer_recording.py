@@ -158,13 +158,13 @@ def analyze(frames, events, metadata):
     previous_context = None
     previous_time = None
     run = None
-    context_fields = ("filterMode", "commandOwnerId", "calibration", "actionEpoch", "rotation")
+    context_fields = ("filterMode", "commandOwnerId", "pointerAnchor", "calibration", "actionEpoch", "rotation")
     reasons = collections.Counter()
     visibility_interruptions = 0
     previous_visible = None
     previous_candidates = None
     previous_identity = None
-    identity_fields = ("filterMode", "commandOwnerId", "calibration", "rotation")
+    identity_fields = ("filterMode", "commandOwnerId", "pointerAnchor", "calibration", "rotation")
     missing_since_last = False
     optional_modes = ("precision", "classic")
     modes = ("current", "vc49", *optional_modes)

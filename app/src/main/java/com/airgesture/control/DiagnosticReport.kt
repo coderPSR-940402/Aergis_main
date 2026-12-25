@@ -52,7 +52,9 @@ internal object DiagnosticReport {
                 text(c, metadata.optString("startedAt", "Synthetic / unspecified date"), 36f, 82f, 10f)
                 text(c, "Duration: ${summary.optLong("durationMs") / 1000.0} s   |   Stop: ${summary.optString("stopReason")}", 36f, 109f)
                 text(c, "${summary.optInt("frames")} frames   |   ${decimal("trackingPercent")}% tracked   |   ${summary.optInt("cameraSamples")} camera samples", 36f, 140f, 14f, true)
-                text(c, "Inference: ${decimal("meanInferenceMs")} ms average / ${summary.optLong("maximumInferenceMs")} ms max", 36f, 163f)
+                val inference = if (summary.isNull("meanInferenceMs")) "Inference timing unavailable"
+                    else "Inference: ${decimal("meanInferenceMs")} ms average / ${summary.optLong("maximumInferenceMs")} ms max (${summary.optInt("inferenceSamples")} samples)"
+                text(c, inference, 36f, 163f)
                 text(c, "Largest analyzed-frame gap: ${summary.optLong("maximumFrameGapMs")} ms", 36f, 182f)
                 fun count(key: String) = if (summary.isNull(key)) "unknown (recovered)" else summary.optLong(key).toString()
                 text(c, "Recorder drops: ${count("droppedRecords")}   |   Camera sample failures: ${count("imageFailures")}", 36f, 201f)

@@ -53,6 +53,26 @@ class TestingToolsRegressionTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun exportAndRecoveryOnlyAverageMeasuredInference() {
+        for (schema in listOf(1, 2)) {
+            val dir = java.nio.file.Files.createTempDirectory("inference-timing").toFile()
+            try {
+                val recording = DiagnosticSession(dir, JSONObject().put("schema", schema), 3)
+                recording.append(frame(1000, "TRACKING", true).put("timing", JSONObject().put("inferenceMs", 4)), null)
+                recording.append(frame(1033, "NO_HAND", false), null)
+                recording.append(frame(1066, "MODEL_WAIT", false).put("inferenceMs", JSONObject.NULL), null)
+                fun verify(session: DiagnosticSession) {
+                    session.finish(1100)
+                    val summary = JSONObject(dir.resolve("summary.json").readText())
+                    assertEquals(schema, summary.getInt("inferenceSamples"))
+                    assertEquals(if (schema == 1) 4.0 else 8.0, summary.getDouble("meanInferenceMs"), 0.0)
+                }
+                verify(recording)
+                verify(DiagnosticSession.recover(dir))
+            } finally { dir.deleteRecursively() }
+        }
+    }
+
     @Test fun noHandFramesAndCameraSamplesSurvivePdfAndZipExport() {
         val dir = File("build/reports/testing-tools/sample").apply { deleteRecursively(); mkdirs() }
         val recording = session(dir)
@@ -224,41 +244,25 @@ class TestingToolsRegressionTest {
         } finally { root.deleteRecursively() }
     }
 
-    @Test fun oversizedExportSurvivesRetentionAndCanBeReopened() {
-        val context = org.robolectric.RuntimeEnvironment.getApplication()
-        val root = File(context.filesDir, "testing-recordings").apply { mkdirs() }
-        AirRuntime.running = true
-        AirRuntime.cameraReady = true
+    @Test fun oversizedLatestExportSurvivesRotationAndStillCountsTowardsTheBudget() {
+        val root = java.nio.file.Files.createTempDirectory("oversized-export").toFile()
         try {
-            TestingTools.start(context)
-            val current = root.listFiles()!!.single()
-            // A sparse input exercises the byte limit without allocating a large fixture.
-            java.io.RandomAccessFile(File(current, "sample.bin"), "rw").use {
+            val previous = File(root, "previous").apply { mkdirs(); resolve("frames.jsonl").createNewFile() }
+            val latest = File(root, "latest").apply { mkdirs(); resolve("report.pdf").writeText("pdf") }
+            java.io.RandomAccessFile(latest.resolve("recording.zip"), "rw").use {
                 it.setLength(RecordingLibrary.MAX_BYTES + 1)
             }
-            val old = File(root, "expired").apply { mkdirs(); File(this, "frames.jsonl").writeText("{}") }
-            old.setLastModified(System.currentTimeMillis() - RecordingLibrary.MAX_AGE_MS - 1000)
-            TestingTools.refreshRecordings(context)
-            val refreshDeadline = System.nanoTime() + 10_000_000_000L
-            while (old.exists() && System.nanoTime() < refreshDeadline) Thread.sleep(10)
-            assertFalse(old.exists())
-            TestingTools.stop()
-            val deadline = System.nanoTime() + 20_000_000_000L
-            while (TestingTools.state.value.status == RecordingStatus.EXPORTING && System.nanoTime() < deadline) Thread.sleep(10)
-            assertEquals(RecordingStatus.READY, TestingTools.state.value.status)
-            val export = RecordingLibrary.open(root, current.name)
-            assertTrue(export.pdf.canRead())
-            ZipFile(export.bundle).use { assertEquals(RecordingLibrary.MAX_BYTES + 1, it.getEntry("sample.bin").size) }
-        } finally {
-            TestingTools.stop()
-            AirRuntime.running = false
-            AirRuntime.cameraReady = false
-        }
+            RecordingLibrary.enforceRetention(root, latest)
+            assertFalse(previous.exists())
+            val export = RecordingLibrary.open(root, latest.name)
+            assertEquals(RecordingLibrary.MAX_BYTES + 1, export.bundle.length())
+            assertTrue(export.pdf.isFile)
+        } finally { root.deleteRecursively() }
     }
 
     @Test fun comparisonRunsSplitAtMissingFramesAndEveryContextReset() {
         val changes = listOf("filterMode" to "VC49", "commandOwnerId" to "new-owner", "calibration" to "new",
-            "actionEpoch" to 2, "rotation" to 90, "ownerChanged" to true, "timestampMs" to 1500L,
+            "pointerAnchor" to "PALM", "actionEpoch" to 2, "rotation" to 90, "ownerChanged" to true, "timestampMs" to 1500L,
             "timestampMs" to 1000L, "comparison" to JSONObject.NULL)
         for ((key, value) in changes) {
             val dir = java.nio.file.Files.createTempDirectory("reset-run").toFile()
@@ -484,5 +488,20 @@ class TestingToolsRegressionTest {
         assertEquals(190f, rect.right, .001f)
         assertEquals(40f, rect.top, .001f)
         assertEquals(100f, rect.bottom, .001f)
+    }
+
+    @Test fun mirrorOnlyTracesFollowPreviewCadence() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        TestingTools.setMirror(true)
+        try {
+            assertTrue(TestingTools.needsFrames(1000))
+            val image = RgbaFrameData(ByteBuffer.allocateDirect(16), 2, 2, 8, 4, 0, 0, "")
+            TestingTools.onFrame(context, image, null, 1000, 0, null, null)
+            assertFalse(TestingTools.needsFrames(1124))
+            assertTrue(TestingTools.needsFrames(1125))
+        } finally {
+            TestingTools.setMirror(false)
+        }
+        assertFalse(TestingTools.needsFrames(1125))
     }
 }

@@ -111,6 +111,40 @@ class GuidedCalibrationFlowTest {
         assertFalse(PointerCalibrationStore(activity).enabled())
     }
 
+    @Test fun stalledCameraPointCannotAdvanceManualCalibration() = withActivity { activity ->
+        invoke(activity, "startCalibration")
+        AirRuntime.setRawPointerState(.2f, .2f, true)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(601))
+        invoke(activity, "captureCalibrationSample")
+        assertEquals(0, session(activity).sampleCount())
+        AirRuntime.setRawPointerState(.3f, .3f, true)
+        invoke(activity, "captureCalibrationSample")
+        assertEquals(1, session(activity).sampleCount())
+    }
+
+    @Test fun changingHandClearsThePreviouslyTrackedManualSample() = withActivity { activity ->
+        invoke(activity, "startCalibration")
+        AirRuntime.setRawPointerState(.2f, .2f, true)
+        val oldEpoch = AirRuntime.state.value.inputEpoch
+        AirRuntime.handPreference = ControlHandPreference.LEFT
+        try {
+            invoke(activity, "captureCalibrationSample")
+            assertEquals(0, session(activity).sampleCount())
+
+            // A frame already on the worker must not restore the revoked sample.
+            AirRuntime.setRawPointerState(.2f, .2f, true, oldEpoch,
+                android.os.SystemClock.elapsedRealtime() + 600)
+            invoke(activity, "captureCalibrationSample")
+            assertEquals(0, session(activity).sampleCount())
+
+            AirRuntime.setRawPointerState(.3f, .3f, true)
+            invoke(activity, "captureCalibrationSample")
+            assertEquals(1, session(activity).sampleCount())
+        } finally {
+            AirRuntime.handPreference = ControlHandPreference.EITHER
+        }
+    }
+
     @Test fun ownedFreshGesturesCaptureAndSaveOnlyAfterExplicitPalmConfirmation() = withActivity { activity ->
         AirRuntime.setForegroundContext(ForegroundContextPolicy.evaluate(activity.packageName, MainActivity::class.java.name))
         invoke(activity, "startCalibration")

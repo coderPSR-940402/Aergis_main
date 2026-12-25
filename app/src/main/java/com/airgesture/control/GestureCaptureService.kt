@@ -47,6 +47,7 @@ class GestureCaptureService : Service(), LifecycleOwner {
     private var visionEngine: GestureRecognitionEngine? = null
     private var analysis: ImageAnalysis? = null
     private var stopping = false
+    private var foregroundStarted = false
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
@@ -63,12 +64,27 @@ class GestureCaptureService : Service(), LifecycleOwner {
     override fun onCreate() {
         super.onCreate()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        createChannel()
+        val promotionFailure = try {
+            startForeground(NOTIFICATION_ID, notification())
+            null
+        } catch (failure: SecurityException) {
+            failure
+        } catch (failure: IllegalStateException) {
+            failure
+        }
+        if (promotionFailure != null) {
+            Log.w("GestureCaptureService", "Android denied camera foreground promotion", promotionFailure)
+            AirRuntime.visionError = getString(R.string.camera_start_rejected)
+            stopSelf()
+            return
+        }
+        foregroundStarted = true
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         executor = trackingExecutor("aergis-inference")
         captureExecutor = trackingExecutor("aergis-capture")
-        createChannel()
-        startForeground(NOTIFICATION_ID, notification())
+        AirRuntime.visionError = null
         AirRuntime.running = true
         AirRuntime.controlMode = ControlMode.READY
         val mappings = ActionMappingStore(this)
@@ -150,12 +166,19 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis = useCase
+                val order = ExposureOrder()
                 var resolutionReported = false
                 useCase.setAnalyzer(captureExec) { image ->
                     val receivedUptime = android.os.SystemClock.uptimeMillis()
                     PipelineMetrics.shared.recordAnalyzerFrame(receivedUptime)
                     val receivedElapsed = android.os.SystemClock.elapsedRealtime()
                     val frame = try {
+                        // Protect the newest pending frame before an older callback can replace it.
+                        // UNKNOWN clocks retain the engine's session-specific uptime fallback.
+                        if (order.shouldSkip(image.imageInfo.timestamp, engine.cameraTimestampsRealtime)) {
+                            PipelineMetrics.shared.recordOutOfOrderSkip()
+                            return@setAnalyzer
+                        }
                         if (!resolutionReported) {
                             Log.i("GestureCaptureService", "Analysis frame: ${image.width}x${image.height}, rotation=${image.imageInfo.rotationDegrees}")
                             resolutionReported = true
@@ -169,7 +192,10 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     }
                     // Release CameraX before scheduling native work. New arrivals replace the
                     // waiting snapshot while the GPU/diagnostics worker finishes its active one.
-                    if (frame != null) processor.offer(frame)
+                    if (frame != null) {
+                        order.copied(frame.timestampNs, receivedElapsed)
+                        processor.offer(frame)
+                    }
                 }
                 val defaultSession = SessionConfig.Builder(useCase).build()
                 engine.cameraTimestampsRealtime = runCatching {
@@ -224,6 +250,10 @@ class GestureCaptureService : Service(), LifecycleOwner {
     override fun onDestroy() {
         stopping = true
         try {
+            if (!foregroundStarted) {
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+                return
+            }
             // Revoke output before any platform/native cleanup can fail or block.
             AirRuntime.controlMode = ControlMode.OFF
             AirRuntime.running = false

@@ -29,6 +29,34 @@ class GestureCaptureLifecycleTest {
         assertNull(AirRuntime.visionError)
     }
 
+    @Test fun foregroundPromotionDenialStopsCleanlyAndClearsOnRetry() {
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.CAMERA)
+        val controller = Robolectric.buildService(GestureCaptureService::class.java)
+        val service = controller.get()
+        val start = shadowOf(service)
+        start.setThrowInStartForeground(SecurityException("Camera promotion denied"))
+
+        controller.create()
+        try {
+            assertTrue(start.isStoppedBySelf)
+            assertFalse(AirRuntime.running)
+            assertFalse(AirRuntime.cameraReady)
+            assertNull(field("executor").get(service))
+            assertEquals(service.getString(R.string.camera_start_rejected), AirRuntime.visionError)
+        } finally {
+            controller.destroy()
+        }
+        assertEquals(service.getString(R.string.camera_start_rejected), AirRuntime.visionError)
+
+        val retry = Robolectric.buildService(GestureCaptureService::class.java).create()
+        try {
+            assertTrue(AirRuntime.running)
+            assertNull(AirRuntime.visionError)
+        } finally {
+            retry.destroy()
+        }
+    }
+
     @Test fun stopQueuesNativeDisposalAfterInferenceWithoutInterruptingIt() {
         shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.CAMERA)
         val controller = Robolectric.buildService(GestureCaptureService::class.java).create()

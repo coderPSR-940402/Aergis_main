@@ -42,6 +42,7 @@ internal object GazeLab {
     private var captureId: Long? = null
     private var lastTrackedAt: Long? = null
     private val signal = LiveGazeSignal()
+    private val pipelineHealth = GazePipelineHealth()
 
     // Retired models close in order on the same thread, including rapid lab/live transitions.
     private val executor = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
@@ -73,6 +74,7 @@ internal object GazeLab {
 
     @Synchronized fun startLab(onObservation: (Observation) -> Unit) {
         listener = onObservation
+        pipelineHealth.reset()
         clearLive()
     }
 
@@ -108,6 +110,8 @@ internal object GazeLab {
         return signal.snapshot(now)
     }
 
+    fun pipelineHealthSnapshot(): GazePipelineHealth.Snapshot = pipelineHealth.snapshot()
+
     fun offer(id: Long, context: Context, frame: RgbaFrameData, timestamp: Long, ageMs: Long,
         live: LiveContext?, handTracking: Boolean) {
         if (listener == null && !settings.value.enabled) return
@@ -129,7 +133,10 @@ internal object GazeLab {
             }
             if (!lab) {
                 lastTrackedAt = timestamp
-                if (ageMs !in 0L..120L) return
+                if (ageMs !in 0L..120L) {
+                    pipelineHealth.invalidAge()
+                    return
+                }
             }
             val activeWorker = worker ?: Worker(context.applicationContext).also { worker = it }
             val token = generation
@@ -149,6 +156,7 @@ internal object GazeLab {
     private fun receive(token: Long, observation: Observation) {
         val callback = synchronized(this) {
             if (token != generation) return
+            pipelineHealth.result(observation)
             val active = liveContext
             if (active != null) {
                 val point = observation.features?.let { calibration?.model?.estimate(it, observation.posture) }
@@ -190,9 +198,21 @@ internal object GazeLab {
 
         fun offer(frame: RgbaFrameData, timestamp: Long, frameAgeMs: Long, token: Long, cadenceMs: Long) {
             val now = SystemClock.uptimeMillis()
-            val capturedAt = GazeSampleClock.capturedAt(now, frameAgeMs) ?: return
-            if (closed || now < retryAt || timestamp <= lastOffered ||
-                (lastOffered >= 0 && timestamp - lastOffered < cadenceMs) || !busy.compareAndSet(false, true)) return
+            val capturedAt = GazeSampleClock.capturedAt(now, frameAgeMs) ?: run {
+                GazeLab.pipelineHealth.invalidAge()
+                return
+            }
+            GazeLab.pipelineHealth.offered()
+            if (closed || now < retryAt || timestamp <= lastOffered) return
+            if (lastOffered >= 0 && timestamp - lastOffered < cadenceMs) {
+                GazeLab.pipelineHealth.cadenceDropped()
+                return
+            }
+            if (!busy.compareAndSet(false, true)) {
+                GazeLab.pipelineHealth.busyDropped()
+                return
+            }
+            GazeLab.pipelineHealth.admitted()
             lastOffered = timestamp
             // Reuse one owned copy. It cannot be written while native inference holds it.
             val longest = maxOf(frame.width, frame.height, 256)

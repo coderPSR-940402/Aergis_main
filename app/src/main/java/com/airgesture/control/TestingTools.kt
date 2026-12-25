@@ -53,7 +53,15 @@ internal object TestingTools {
     private const val MAX_DURATION_MS = 600_000L
     private const val MAX_FRAMES = 18_000
 
-    fun needsFrames(): Boolean = state.value.mirror || state.value.status == RecordingStatus.RECORDING
+    fun needsFrames(timestamp: Long): Boolean {
+        val current = state.value
+        return current.status == RecordingStatus.RECORDING || (current.mirror && previewDue(timestamp))
+    }
+
+    private fun previewDue(timestamp: Long): Boolean {
+        val previous = lastPreview
+        return previous == Long.MIN_VALUE || timestamp - previous >= 125L
+    }
 
     fun setMirror(enabled: Boolean) = synchronized(lock) {
         _state.value = _state.value.copy(mirror = enabled)
@@ -78,7 +86,7 @@ internal object TestingTools {
         val app = context.applicationContext
         runCatching {
             val root = File(app.filesDir, "testing-recordings").apply { mkdirs() }
-            // Recordings are calibration evidence. Never silently delete previous or failed sessions.
+            // Retention runs after a successful export.
             val now = System.currentTimeMillis()
             val directory = File(root, SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date(now)) +
                 "-" + java.util.UUID.randomUUID().toString().take(8))
@@ -88,7 +96,7 @@ internal object TestingTools {
             val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
             val landscape = app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             val calibration = PointerCalibrationStore(app).activeProfile(runtime.handPreference, landscape, runtime.pointerAnchor)
-            val metadata = JSONObject().put("schema", 1).put("startedAtMs", startedAt)
+            val metadata = JSONObject().put("schema", 2).put("startedAtMs", startedAt)
                 .put("startedAt", SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(now)))
                 .put("sourceCommit", BuildConfig.SOURCE_COMMIT).put("historicalSource", "92eb773ab516df8955f987b874c6041b4d6e8cb2")
                 .put("testSegment", state.value.segment.name).put("filterMode", state.value.filterMode.name).put("appVersion", version).put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -119,7 +127,7 @@ internal object TestingTools {
         val (frameSession, imageDue) = synchronized(lock) {
             session to (session != null && (lastImage == Long.MIN_VALUE || timestamp - lastImage >= 500))
         }
-        val previewDue = state.value.mirror && (lastPreview == Long.MIN_VALUE || timestamp - lastPreview >= 125)
+        val previewDue = state.value.mirror && previewDue(timestamp)
         var bitmap: Bitmap? = null
         var imageError: String? = null
         if (previewDue || imageDue) {
@@ -151,7 +159,7 @@ internal object TestingTools {
             }
         }
         if (frameSession == null) return
-        val frame = DiagnosticFrameData.encode(context, image, result, timestamp, inferenceMs, trace, error)
+        val frame = DiagnosticFrameData.encode(context, image, result, timestamp, inferenceMs.takeIf { it >= 0L }, trace, error)
         frame.put("diagnosticOverheadMs", SystemClock.uptimeMillis() - diagnosticStarted)
             .put("cameraSampleRequested", imageDue).put("imageError", imageError ?: JSONObject.NULL)
         val cameraSample = if (imageDue) bitmap else null
@@ -233,10 +241,10 @@ internal object TestingTools {
                 current.imageFailures = imageFailures.get()
                 val root = current.directory.parentFile!!
                 val export = current.finish(endedAt)
-                RecordingLibrary.enforceRetention(root, current.directory)
                 check(listOf(export.pdf, export.bundle).all { it.isFile && it.canRead() && it.length() > 0 }) {
                     "Recording export is unavailable"
                 }
+                RecordingLibrary.enforceRetention(root, current.directory)
                 export to RecordingLibrary.list(root)
             }.onSuccess { (export, recordings) ->
                 synchronized(lock) {
@@ -264,10 +272,7 @@ internal object TestingTools {
     fun refreshRecordings(context: Context, restoreLatest: Boolean = false) {
         val root = File(context.applicationContext.filesDir, "testing-recordings")
         writer.execute {
-            runCatching {
-                RecordingLibrary.removeExpired(root, synchronized(lock) { session?.directory })
-                RecordingLibrary.list(root)
-            }.onSuccess { recordings ->
+            runCatching { RecordingLibrary.list(root) }.onSuccess { recordings ->
                 synchronized(lock) {
                     _state.value = _state.value.copy(recordings = recordings)
                     if (restoreLatest && state.value.status == RecordingStatus.IDLE) {

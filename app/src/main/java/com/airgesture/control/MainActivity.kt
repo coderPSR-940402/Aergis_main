@@ -50,6 +50,8 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -224,7 +226,16 @@ class MainActivity : ComponentActivity() {
             return
         }
         sessionStartError = null
-        ContextCompat.startForegroundService(this, Intent(this, GestureCaptureService::class.java))
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, GestureCaptureService::class.java))
+        } catch (failure: SecurityException) {
+            android.util.Log.w("MainActivity", "Android denied camera service start", failure)
+            refreshSettings()
+            sessionStartError = getString(R.string.camera_start_rejected)
+        } catch (failure: IllegalStateException) {
+            android.util.Log.w("MainActivity", "Android blocked camera service start", failure)
+            sessionStartError = getString(R.string.camera_start_rejected)
+        }
     }
 
     private fun setArmed(armed: Boolean) {
@@ -279,9 +290,11 @@ class MainActivity : ComponentActivity() {
 
     private fun captureCalibrationSample() {
         if (AirRuntime.controlMode != ControlMode.READY) return
-        val rawPointer = AirRuntime.rawPointerSnapshot()
-        val accepted = rawPointer.tracking && calibrationSession.addSample(rawPointer.x, rawPointer.y)
-        if (accepted) touchFreeCalibration.manualSample(rawPointer.x, rawPointer.y)
+        val rawPointer = AirRuntime.freshRawPointer()
+        val accepted = if (rawPointer != null && calibrationSession.addSample(rawPointer.x, rawPointer.y)) {
+            touchFreeCalibration.manualSample(rawPointer.x, rawPointer.y)
+            true
+        } else false
         calibrationState = calibrationSession.state()
         calibrationSampleCount = calibrationSession.sampleCount()
         calibrationMessage = if (accepted) {
@@ -469,7 +482,7 @@ class MainActivity : ComponentActivity() {
                 !cameraAllowed || !accessibilityEnabled -> ProductLink(AergisDestination.PERMISSIONS,
                     stringResource(R.string.product_setup_required_help), navigate)
                 !home.running -> {
-                    sessionStartError?.let { Text(it, color = AergisColors.Error) }
+                    (sessionStartError ?: home.visionError)?.let { Text(it, color = AergisColors.Error) }
                     AergisButton(::startSession, Modifier.fillMaxWidth(), primary = true) {
                         Text(stringResource(R.string.start_capture))
                     }
@@ -534,8 +547,15 @@ class MainActivity : ComponentActivity() {
         }
         val flow = remember { AirRuntime.uiState.sample(250L) }
         val runtime by flow.collectAsStateWithLifecycle(initialValue = AirRuntime.uiStateSnapshot())
-        val rawTrackingFlow = remember { AirRuntime.state.map { it.rawPointer.tracking }.distinctUntilChanged() }
-        val rawTracking by rawTrackingFlow.collectAsStateWithLifecycle(initialValue = AirRuntime.rawPointerSnapshot().tracking)
+        var rawTracking by remember { mutableStateOf(AirRuntime.freshRawPointer() != null) }
+        LaunchedEffect(Unit) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (isActive) {
+                    rawTracking = AirRuntime.freshRawPointer() != null
+                    delay(250)
+                }
+            }
+        }
         ProductPage(R.string.product_calibration) {
             Text(stringResource(R.string.product_calibration_optional), color = AergisColors.Muted)
             TrackingReadiness(navigate)
@@ -823,7 +843,9 @@ class MainActivity : ComponentActivity() {
                     ControlHandPreference.LEFT -> R.string.hand_left
                     ControlHandPreference.RIGHT -> R.string.hand_right
                     ControlHandPreference.EITHER -> R.string.hand_either
-                }), stringResource(if (isLandscape()) R.string.orientation_landscape else R.string.orientation_portrait)))
+                }),
+                stringResource(if (isLandscape()) R.string.orientation_landscape else R.string.orientation_portrait),
+                stringResource(if (pointerAnchor == PointerAnchor.PALM) R.string.pointer_anchor_palm else R.string.pointer_anchor_fingertip)))
             Text(stringResource(R.string.calibration_status,
                 stringResource(if (calibrationEnabled) R.string.calibration_status_enabled else R.string.calibration_status_disabled),
                 calibrationSampleCount))
@@ -841,7 +863,7 @@ class MainActivity : ComponentActivity() {
                 }
                 calibrationMessage?.let { Text(it, color = AergisColors.Muted) }
                 if (calibrationState != PointerCalibrationSession.State.INVALID) {
-                    CalibrationStepPreview(calibrationSampleCount, capturing)
+                    CalibrationStepPreview(calibrationSampleCount, capturing, sampleAvailable)
                     if (!sampleAvailable && calibrationSampleCount < 4) {
                         Text(stringResource(R.string.calibration_wait_for_tracking), color = AergisColors.Caution)
                     }

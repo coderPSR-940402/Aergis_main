@@ -274,9 +274,9 @@ internal fun LearnGesturesScreen(mapping: (RegisteredGesture) -> AirAction,
 
 /** Four native corner indicators around the existing raw-pointer preview; no coordinate logic. */
 @Composable
-internal fun CalibrationStepPreview(sampleCount: Int, capturing: Boolean) {
+internal fun CalibrationStepPreview(sampleCount: Int, capturing: Boolean, sampleAvailable: Boolean) {
     Box(Modifier.fillMaxWidth()) {
-        CalibrationPreview(rawCoordinates = true)
+        CalibrationPreview(rawCoordinates = true, sampleAvailable = sampleAvailable)
         Column(Modifier.matchParentSize().padding(10.dp).clearAndSetSemantics {},
             verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

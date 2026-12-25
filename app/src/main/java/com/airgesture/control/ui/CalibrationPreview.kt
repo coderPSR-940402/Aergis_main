@@ -21,7 +21,11 @@ import com.airgesture.control.PointerCoordinateMapper
 import com.airgesture.control.R
 
 @Composable
-internal fun CalibrationPreview(rawCoordinates: Boolean, profile: PointerCalibrationProfile? = null) {
+internal fun CalibrationPreview(
+    rawCoordinates: Boolean,
+    profile: PointerCalibrationProfile? = null,
+    sampleAvailable: Boolean = true
+) {
     val preview = AirRuntime.state.collectAsStateWithLifecycle()
     val description = stringResource(if (rawCoordinates) R.string.calibration_raw_preview else R.string.ui_pointer_preview)
     Canvas(Modifier.fillMaxWidth().height(160.dp).clip(AergisShapes.Control)
@@ -33,7 +37,7 @@ internal fun CalibrationPreview(rawCoordinates: Boolean, profile: PointerCalibra
         // Read state in the draw phase: coordinate changes redraw only this preview.
         val state = preview.value
         val raw = state.rawPointer
-        if (state.running && state.cameraReady && raw.tracking &&
+        if (sampleAvailable && state.running && state.cameraReady && raw.tracking &&
             (rawCoordinates || state.controlMode == ControlMode.READY)) {
             val mapped = when {
                 rawCoordinates -> PointerCoordinateMapper.Point(1f - raw.x, raw.y)

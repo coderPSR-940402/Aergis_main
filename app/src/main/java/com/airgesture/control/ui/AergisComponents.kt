@@ -94,7 +94,9 @@ internal fun AergisSettingRow(title: String, description: String, checked: Boole
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(description, color = AergisColors.Muted, style = MaterialTheme.typography.bodyMedium)
         }
-        Switch(checked, onCheckedChange = null)
+        // The row owns the toggle action and semantics. Keep the visual control
+        // decorative so TalkBack and Switch Access expose exactly one switch.
+        Switch(checked, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {})
     }
 }
 

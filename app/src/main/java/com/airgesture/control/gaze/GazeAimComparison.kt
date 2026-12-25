@@ -13,7 +13,7 @@ internal class GazeAimComparison(private val display: GazeDisplay, private val r
     data class Result(val targets: Int, val unavailableHandTargets: Int, val samples: Int,
         val unavailableGaze: Int, val toward: Int, val away: Int, val neutral: Int,
         val outsideRadius: Int, val eyeFrames: Int, val modeledEyeFrames: Int,
-        val meanErrorPx: Map<Policy, Double>)
+        val meanErrorPx: Map<Policy, Double>, val usableSamples: Map<Policy, Int>)
 
     private val gazeSignal = LiveGazeSignal()
     private val incumbent = GazeAimAssist()
@@ -38,6 +38,7 @@ internal class GazeAimComparison(private val display: GazeDisplay, private val r
     private var outsideRadius = 0
     private var eyeFrames = 0
     private var modeledEyeFrames = 0
+    private val usableSamples = IntArray(Policy.entries.size)
 
     fun startTarget(point: Point, drawnAt: Long) {
         target = point
@@ -79,14 +80,14 @@ internal class GazeAimComparison(private val display: GazeDisplay, private val r
         val lowGain = Point(start.x + .65f * (hand.x - start.x), start.y + .65f * (hand.y - start.y))
         addError(Policy.HAND_ONLY, hand, goal)
         addError(Policy.LOWER_HAND_GAIN, lowGain, goal)
-        addError(Policy.INCUMBENT, incumbentPoint, goal)
-        addError(Policy.VALIDATED_RADIUS, uncertaintyPoint, goal)
         targetSamples++
         samples++
         if (gaze == null) {
             unavailableGaze++
             return
         }
+        addError(Policy.INCUMBENT, incumbentPoint, goal)
+        addError(Policy.VALIDATED_RADIUS, uncertaintyPoint, goal)
         val aimX = (goal.x - hand.x) * display.horizontalScale
         val aimY = (goal.y - hand.y) * display.verticalScale
         val gazeX = (gaze.x - hand.x) * display.horizontalScale
@@ -110,15 +111,19 @@ internal class GazeAimComparison(private val display: GazeDisplay, private val r
     fun result(): Result {
         val policies = Policy.entries.filter { policy -> when (policy) {
             Policy.HAND_ONLY, Policy.LOWER_HAND_GAIN -> true
-            Policy.INCUMBENT -> samples > unavailableGaze
-            Policy.VALIDATED_RADIUS -> samples > unavailableGaze && radius != null
+            Policy.INCUMBENT -> usableSamples[policy.ordinal] > 0
+            Policy.VALIDATED_RADIUS -> usableSamples[policy.ordinal] > 0 && radius != null
         } }
-        val means = if (samples == 0) emptyMap() else policies.associateWith { totals[it.ordinal] / samples }
+        val means = policies.associateWith { policy ->
+            totals[policy.ordinal] / usableSamples[policy.ordinal]
+        }
         return Result(targets, unavailableHandTargets, samples, unavailableGaze, toward, away,
-            neutral, outsideRadius, eyeFrames, modeledEyeFrames, means)
+            neutral, outsideRadius, eyeFrames, modeledEyeFrames, means,
+            policies.associateWith { usableSamples[it.ordinal] })
     }
 
     private fun addError(policy: Policy, point: Point, goal: Point) {
         totals[policy.ordinal] += display.distance(point.x - goal.x, point.y - goal.y) * minOf(display.width, display.height)
+        usableSamples[policy.ordinal]++
     }
 }

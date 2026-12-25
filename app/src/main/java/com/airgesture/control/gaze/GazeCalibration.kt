@@ -8,7 +8,10 @@ internal class GazeCalibration {
     data class Sample(val features: DoubleArray, val x: Double, val y: Double, val posture: Posture? = null)
     data class Posture(val scale: Double, val yaw: Double, val pitch: Double, val roll: Double) {
         fun near(other: Posture): Boolean =
-            abs(scale - other.scale) <= scale * .18 && abs(yaw - other.yaw) <= .065 &&
+            scale > 0.0 && other.scale > 0.0 && abs(scale - other.scale) <= max(scale, other.scale) * .18 &&
+                yaw.isFinite() && pitch.isFinite() && roll.isFinite() &&
+                other.yaw.isFinite() && other.pitch.isFinite() && other.roll.isFinite() &&
+                abs(yaw - other.yaw) <= .065 &&
                 abs(pitch - other.pitch) <= .065 && abs(roll - other.roll) <= .065
     }
     var model: Model? = null
@@ -38,10 +41,10 @@ internal class GazeCalibration {
             }
         } ?: return false
         val postureSamples = samples.mapNotNull(Sample::posture)
-        if (postureSamples.isNotEmpty() &&
-            (postureSamples.size != samples.size || postureSamples.any { sample ->
-                !sample.near(sample) || sample.scale <= 0.0
-            })) return false
+        if (postureSamples.isNotEmpty() && (postureSamples.size != samples.size ||
+                postureSamples.any { !it.scale.isFinite() || !it.yaw.isFinite() ||
+                    !it.pitch.isFinite() || !it.roll.isFinite() || it.scale <= 0.0 } ||
+                postureSamples.drop(1).any { !it.near(postureSamples.first()) })) return false
         model = Model(fitted, limits, postureSamples)
         return true
     }

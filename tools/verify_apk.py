@@ -28,6 +28,13 @@ def verify_metadata(badging, version_code, version_name):
             raise ValueError(f'APK {key} mismatch: expected {value}, got {values.get(key)}')
 
 
+def verify_device_contract(badging):
+    if re.search(r"^\s*uses-permission(?:-sdk-\d+)?: name='android\.permission\.INTERNET'", badging, re.MULTILINE):
+        raise ValueError('APK requests Internet permission')
+    if not re.search(r"^\s*uses-feature-not-required: name='android\.hardware\.camera'$", badging, re.MULTILINE):
+        raise ValueError('APK must declare the rear camera optional')
+
+
 def verify_model(apk):
     """Gesture-only contract retained for historical production signing/rollback."""
     _verify_assets(apk, ((MODEL, MODEL_SIZE, MODEL_SHA256),))
@@ -56,12 +63,16 @@ def main():
     parser.add_argument('--aapt', required=True)
     parser.add_argument('--version-code', required=True, type=int)
     parser.add_argument('--version-name', required=True)
+    parser.add_argument('--check-device-contract', action='store_true',
+                        help='Verify offline permissions and optional rear camera for current CI builds')
     parser.add_argument('--legacy-gesture-only', action='store_true',
                         help='Use only for integrated pre-Gaze sources that do not bundle a face model')
     args = parser.parse_args()
     badging = subprocess.run([args.aapt, 'dump', 'badging', str(args.apk)],
                              check=True, capture_output=True, text=True).stdout
     verify_metadata(badging, args.version_code, args.version_name)
+    if args.check_device_contract:
+        verify_device_contract(badging)
     if args.legacy_gesture_only:
         verify_model(args.apk)
     else:
