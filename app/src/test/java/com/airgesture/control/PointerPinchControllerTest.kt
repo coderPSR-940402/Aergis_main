@@ -5,6 +5,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PointerPinchControllerTest {
+    @Test fun cancelledApproachOnlyGuardsSmallRefitsForOneGapBudget() {
+        val c = PointerPinchController()
+        val start = p(.4f, .5f)
+        c.update(start, true, false, 100L)
+        val nearby = p(.42f, .5f)
+        for (t in listOf(350L, 451L, 700L)) {
+            val result = c.update(nearby, false, false, t, cancelledApproach = true)
+            assertEquals(PointerInteractionPhase.AIMING, result.phase)
+            assertEquals(start, result.point)
+        }
+        assertEquals(nearby, c.update(nearby, false, false, 701L, cancelledApproach = true).point)
+    }
+
     @Test fun refitUsesPreviousTargetForAtMost350msAndCannotRenewItsOwnTrust() {
         val c = PointerPinchController()
         c.update(p(.4f, .5f), false, false, 1000L)

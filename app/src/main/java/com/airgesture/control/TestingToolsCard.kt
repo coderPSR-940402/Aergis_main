@@ -1,5 +1,10 @@
 package com.airgesture.control
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +34,7 @@ import com.airgesture.control.ui.*
 internal fun TestingToolsCard(onSave: (File) -> Unit, onShare: (DiagnosticExport) -> Unit) {
     val context = LocalContext.current
     val testing by TestingTools.state.collectAsStateWithLifecycle()
+    var compact by remember { mutableStateOf(false) }
     var showRecordings by remember { mutableStateOf(false) }
     val busy = testing.status == RecordingStatus.RECORDING || testing.status == RecordingStatus.EXPORTING
     if (showRecordings) {
@@ -77,7 +83,12 @@ internal fun TestingToolsCard(onSave: (File) -> Unit, onShare: (DiagnosticExport
                 Text(stringResource(R.string.testing_segment, testing.segment.name))
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AergisButton(modifier = Modifier.fillMaxWidth(), onClick = { TestingTools.start(context) }, enabled = runtime.first && runtime.second &&
+                TextButton(enabled = !busy, onClick = { compact = !compact }) {
+                    Text(stringResource(R.string.testing_storage, if (compact) 256 else 1024))
+                }
+                AergisButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                    TestingTools.start(context, if (compact) 256L * 1024 * 1024 else DiagnosticSession.DEFAULT_LIMIT)
+                }, enabled = runtime.first && runtime.second &&
                     testing.status != RecordingStatus.RECORDING && testing.status != RecordingStatus.EXPORTING) {
                     Text(stringResource(R.string.testing_record_start))
                 }
@@ -85,6 +96,7 @@ internal fun TestingToolsCard(onSave: (File) -> Unit, onShare: (DiagnosticExport
                     Text(stringResource(R.string.testing_record_stop))
                 }
             }
+            if (testing.status == RecordingStatus.RECORDING) DiagnosticTapTarget()
             testing.message?.let { Text(it) }
             if (testing.status == RecordingStatus.RECORDING || testing.frames > 0) {
                 Text(stringResource(R.string.testing_record_counts, testing.frames, testing.dropped))
@@ -123,4 +135,26 @@ internal fun DiagnosticFilterPanel() {
             }
             Text(stringResource(R.string.testing_filter_description))
     }
+}
+
+/** Count actual local responses independently of Android dispatch callbacks. */
+@Composable
+private fun DiagnosticTapTarget() {
+    var hits by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var downTime by remember { mutableStateOf<Long?>(null) }
+    AergisButton(
+        modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
+            awaitEachGesture {
+                downTime = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).uptimeMillis
+                if (waitForUpOrCancellation(pass = PointerEventPass.Initial) == null) downTime = null
+            }
+        },
+        onClick = {
+            hits++
+            val time = downTime
+            downTime = null
+            TestingTools.event("target_response", org.json.JSONObject().put("hits", hits)
+                .put("downTimeMs", time?.takeIf { android.os.SystemClock.uptimeMillis() - it in 0L..500L }))
+        }
+    ) { Text(stringResource(R.string.testing_tap_target, hits)) }
 }

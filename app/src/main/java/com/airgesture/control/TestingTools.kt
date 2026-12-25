@@ -50,8 +50,8 @@ internal object TestingTools {
     private var accepted = 0
     private val dropped = AtomicLong()
     private val imageFailures = AtomicLong()
-    private const val MAX_DURATION_MS = 600_000L
-    private const val MAX_FRAMES = 18_000
+    private const val MAX_DURATION_MS = 1_200_000L
+    private const val MAX_FRAMES = 36_000
 
     fun needsFrames(timestamp: Long): Boolean {
         val current = state.value
@@ -81,7 +81,9 @@ internal object TestingTools {
         event("test_segment", JSONObject().put("segment", state.value.segment.name))
     }
 
-    fun start(context: Context) = synchronized(lock) {
+    fun start(context: Context) = start(context, DiagnosticSession.DEFAULT_LIMIT)
+
+    fun start(context: Context, payloadLimitBytes: Long) = synchronized(lock) {
         if (!AirRuntime.running || !AirRuntime.cameraReady || state.value.status in listOf(RecordingStatus.RECORDING, RecordingStatus.EXPORTING)) return@synchronized
         val app = context.applicationContext
         runCatching {
@@ -106,6 +108,7 @@ internal object TestingTools {
                 .put("model", "MediaPipe gesture_recognizer float16/1")
                 .put("imageSamplingFps", 2).put("previewFps", 8).put("maximumDurationMs", MAX_DURATION_MS)
                 .put("cameraSampleMaxEdge", 960).put("jpegQuality", 90)
+                .put("payloadLimitBytes", payloadLimitBytes)
                 .put("maximumFrames", MAX_FRAMES).put("initialActions", runtime.actionDispatchTelemetry.toString())
                 .put("scope", "All analyzed-frame metadata; sampled camera JPEGs, not full-rate video.")
             session = DiagnosticSession(directory, metadata, MAX_FRAMES)
@@ -162,6 +165,7 @@ internal object TestingTools {
         val frame = DiagnosticFrameData.encode(context, image, result, timestamp, inferenceMs.takeIf { it >= 0L }, trace, error)
         frame.put("diagnosticOverheadMs", SystemClock.uptimeMillis() - diagnosticStarted)
             .put("cameraSampleRequested", imageDue).put("imageError", imageError ?: JSONObject.NULL)
+        val rotation = image.rotationDegrees
         val cameraSample = if (imageDue) bitmap else null
         synchronized(lock) {
             val current = session ?: return
@@ -176,8 +180,14 @@ internal object TestingTools {
             }
             if (!capacity.tryAcquire()) { dropped.incrementAndGet(); return }
             accepted++
+            val queuedAt = SystemClock.uptimeMillis()
             writer.execute {
                 try {
+                    if (current.storageStop != null || current.writeError != null) return@execute
+                    val encodingAt = SystemClock.uptimeMillis()
+                    frame.put("hands", DiagnosticFrameData.encodeHands(result, rotation))
+                    val jpegAt = SystemClock.uptimeMillis()
+                    frame.put("landmarkEncodeMs", jpegAt - encodingAt)
                     val jpeg = cameraSample?.let { sample ->
                         runCatching {
                             ByteArrayOutputStream().use { output ->
@@ -186,7 +196,12 @@ internal object TestingTools {
                             }
                         }.getOrElse { imageFailures.incrementAndGet(); null }
                     }
-                    current.append(frame, jpeg)
+                    frame.put("recorderQueueMs", encodingAt - queuedAt)
+                    if (cameraSample != null) frame.put("jpegEncodeMs", SystemClock.uptimeMillis() - jpegAt)
+                    if (!current.append(frame, jpeg)) {
+                        synchronized(lock) { if (session === current) stop(current.storageStop ?: "Recording limit reached") }
+                        return@execute
+                    }
                     synchronized(lock) {
                         if (session === current) _state.value = _state.value.copy(frames = accepted, dropped = dropped.get())
                     }
@@ -218,7 +233,12 @@ internal object TestingTools {
         if (!capacity.tryAcquire()) { dropped.incrementAndGet(); return@synchronized }
         val event = details.put("event", kind).put("timestampMs", SystemClock.uptimeMillis())
         writer.execute {
-            try { current.event(event) }
+            try {
+                if (current.writeError == null) current.event(event)
+                current.storageStop?.let { reason ->
+                    synchronized(lock) { if (session === current) stop(reason) }
+                }
+            }
             catch (t: Exception) {
                 current.writeError = t.message ?: t.javaClass.simpleName
                 synchronized(lock) { if (session === current) stop("Recorder write error") }
@@ -247,7 +267,8 @@ internal object TestingTools {
                 synchronized(lock) {
                     failedSession = null
                     _state.value = _state.value.copy(status = RecordingStatus.READY, export = export, frames = accepted,
-                        dropped = dropped.get(), message = "Report ready. Save PDF, save ZIP or share.",
+                        dropped = dropped.get(), message = (current.storageStop ?: current.writeError ?: current.stopReason) +
+                            ". Report ready. Save PDF, save ZIP or share.",
                         recordings = recordings, canRetry = false)
                 }
             }.onFailure {

@@ -168,11 +168,16 @@ class GestureCaptureService : Service(), LifecycleOwner {
                 analysis = useCase
                 val order = ExposureOrder()
                 var resolutionReported = false
-                useCase.setAnalyzer(captureExec) { image ->
+                val analyzer = CameraAnalyzerExecutor(captureExec, android.os.SystemClock::uptimeMillis)
+                var lastArrival: Long? = null
+                var copyFailures = 0L
+                useCase.setAnalyzer(analyzer) { image ->
                     val receivedUptime = android.os.SystemClock.uptimeMillis()
-                    PipelineMetrics.shared.recordAnalyzerFrame(receivedUptime)
                     val receivedElapsed = android.os.SystemClock.elapsedRealtime()
+                    val arrivalGap = lastArrival?.let { receivedUptime - it }
+                    lastArrival = receivedUptime
                     val frame = try {
+                        PipelineMetrics.shared.recordAnalyzerFrame(receivedUptime)
                         // Protect the newest pending frame before an older callback can replace it.
                         // UNKNOWN clocks retain the engine's session-specific uptime fallback.
                         if (order.shouldSkip(image.imageInfo.timestamp, engine.cameraTimestampsRealtime)) {
@@ -192,8 +197,15 @@ class GestureCaptureService : Service(), LifecycleOwner {
                     }
                     // Release CameraX before scheduling native work. New arrivals replace the
                     // waiting snapshot while the GPU/diagnostics worker finishes its active one.
-                    if (frame != null) {
+                    if (frame == null) {
+                        copyFailures++
+                    } else {
                         order.copied(frame.timestampNs, receivedElapsed)
+                        frame.analyzerQueueMs = analyzer.delayMs
+                        frame.analyzerGapMs = arrivalGap
+                        frame.copyFailures = copyFailures
+                        frame.replacementsBeforeOffer = processor.replacements
+                        frame.handoffUptimeMs = android.os.SystemClock.uptimeMillis()
                         processor.offer(frame)
                     }
                 }

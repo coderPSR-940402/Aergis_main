@@ -12,6 +12,8 @@ internal class LatestFrameProcessor<T : AutoCloseable>(
     private var pending: T? = null
     private var scheduled = false
     private var closed = false
+    @Volatile var replacements = 0L
+        private set
 
     fun offer(frame: T) {
         val replaced: T?
@@ -22,6 +24,7 @@ internal class LatestFrameProcessor<T : AutoCloseable>(
                 schedule = false
             } else {
                 replaced = pending
+                if (replaced != null) replacements++
                 pending = frame
                 schedule = !scheduled
                 scheduled = true

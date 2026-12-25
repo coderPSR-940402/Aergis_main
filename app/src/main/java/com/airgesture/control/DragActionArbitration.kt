@@ -4,6 +4,12 @@ package com.airgesture.control
 internal object DragActionArbitration {
     enum class Decision { ALLOW, CANCEL_THEN_ALLOW, REJECT }
 
+    // Freeze only an established contact. A missing observation grants no
+    // motion authority and cannot substitute for an identified replacement.
+    fun freezePinch(active: Boolean, fresh: Boolean, hands: Int, sameOwner: Boolean,
+        geometryMissing: Boolean): Boolean =
+        active && fresh && geometryMissing && (hands == 0 || (hands == 1 && sameOwner))
+
     fun decide(dragBusy: Boolean, action: AirAction): Decision {
         if (!dragBusy || action == AirAction.POINTER_DRAG ||
             action == AirAction.TOGGLE_POINTER || action == AirAction.CALIBRATE_POINTER || action == AirAction.PAUSE_CONTROL)
