@@ -241,6 +241,9 @@ internal object TestingTools {
                 current.imageFailures = imageFailures.get()
                 val root = current.directory.parentFile!!
                 val export = current.finish(endedAt)
+                check(listOf(export.pdf, export.bundle).all { it.isFile && it.canRead() && it.length() > 0 }) {
+                    "Recording export is unavailable"
+                }
                 RecordingLibrary.enforceRetention(root, current.directory)
                 export to RecordingLibrary.list(root)
             }.onSuccess { (export, recordings) ->

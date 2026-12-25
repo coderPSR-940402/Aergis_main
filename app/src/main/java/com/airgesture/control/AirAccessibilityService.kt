@@ -391,7 +391,8 @@ class AirAccessibilityService : AccessibilityService() {
         val feedbackId = AirRuntime.beginActionFeedback(action)
         fun recordOutcome(outcome: ActionDispatchOutcome) = AirRuntime.recordActionFeedback(outcome, feedbackId)
         val requestedHotspot = checkedTarget ?: visibleHotspot
-        val requestedSearch = if (action == AirAction.SELECT_ITEM) AppSearchActivity.active.get() else null
+        val launchesSelectedApp = action == AirAction.SELECT_ITEM || action == AirAction.SWIPE_RIGHT
+        val requestedSearch = if (launchesSelectedApp) AppSearchActivity.active.get() else null
         val requestedSearchSelection = requestedSearch?.selectionRevision
         val requestedSelection = if (action.confirmsScreenTarget && requestedSearch == null)
             screenNavigator.drawnSelection() else null
@@ -477,7 +478,7 @@ class AirAccessibilityService : AccessibilityService() {
                 return@post
             }
             val appSearch = AppSearchActivity.active.get()
-            if (action == AirAction.SELECT_ITEM &&
+            if (launchesSelectedApp &&
                 (appSearch !== requestedSearch || appSearch?.selectionRevision != requestedSearchSelection)) {
                 recordOutcome(ActionDispatchOutcome.POLICY_DENIED)
                 return@post
