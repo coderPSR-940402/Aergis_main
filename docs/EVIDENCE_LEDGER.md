@@ -1,5 +1,39 @@
 # Aergis Evidence Ledger and Decision Log
 
+## 2026-12-25 — pre-integration reference
+
+Both main and baseline-successful-apk pointed to `6258b1866e166a0b26bb09a80d6fe9a1db836d08`.
+[Aergis CI #541](https://github.com/coderPSR-940402/Aergis_main/actions/runs/50885124502)
+verified debug and minified release APKs, generated checksums and advanced the reference.
+[CodeQL #534](https://github.com/coderPSR-940402/Aergis_main/actions/runs/50885124493) passed.
+PR #130 changed the timing endpoint to runtime coordinate publication and excludes
+frames lacking a coordinate. No physical-device improvement is established.
+PR #129 entered the #128 branch and is absent from this reference.
+
+## 2026-12-14 — pinch intent integration and build reference at the time
+
+`main` and `baseline-successful-apk` resolved to
+`e423926325597138ff756483fa7159dbe8a3877a`. Aergis CI
+[run 48967880153](https://github.com/coderPSR-940402/Aergis_main/actions/runs/48967880153)
+completed successfully on 2026-12-12, including unit tests, Android lint, debug
+and minified release APK assembly and verification, signing smoke test, checksums,
+and the baseline-reference update. CodeQL
+[run 49351481112](https://github.com/coderPSR-940402/Aergis_main/actions/runs/49351481112)
+also completed successfully for this commit on 2026-12-14.
+
+Merged PR #123 distinguishes an ordinary confirmed pinch tap from a sustained
+Hold to drag pickup, resolves qualifying decisions across irregular camera
+intervals, rejects invalid depth evidence and preserves the verified visible
+hotspot through dispatch. Focused regression tests cover quick release, held
+contact, irregular cadence, blocked pickup and overlay movement. These are CI
+and replay results, not physical-device acceptance.
+
+No new exact-APK device acceptance is recorded for this commit. The latest
+located explicit acceptance remains the historical CI #50 association below;
+the installed APK checksum was not supplied, so its binary identity remains
+unknown. Do not treat either current CI success or synthetic replay results as
+device confirmation or as promotion of the functional baseline.
+
 ## 2026-12-11 — local subpixel tracking and native MediaPipe evaluation
 
 Both `main` and `baseline-successful-apk` resolved to `be8513bf7717eb70804f39b470580eb3e66f13f7`. The latest recorded explicit device acceptance is historical CI #50, with an unknown installed APK checksum. These experiments used a local worktree. [Baseline GitHub CI](https://github.com/coderPSR-940402/Aergis_main/actions/runs/48188601603)
