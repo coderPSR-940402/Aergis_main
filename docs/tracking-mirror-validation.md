@@ -44,9 +44,19 @@ another camera callback.
   960 pixels on their longest edge at quality 90. Each sample is paired with
   timestamped landmarks/geometry in `frames.jsonl`; raw JPEGs are not annotated.
 - Starting a recording no longer deletes any older or failed session. The
-  ten-minute/18,000-frame limit and bounded writer queue remain. Users should
-  export valuable sessions and manage app storage; uninstalling/clearing app
-  data still removes app-private recordings.
+  recorder stops at 20 minutes, 36,000 analyzed frames, the selected payload
+  cap (1,024 or 256 MiB), or low storage. The bounded queue still holds up to
+  32 writes. Provide at least 2.2 GiB free for a full default session and ZIP.
+  Save valuable sessions before recording again. Successful export rotates older
+  sessions under the existing 100 MiB library policy, protecting the current one.
+- Frame logs rotate every two minutes of observed uptime. Local recovery reads
+  `frames.jsonl`, then `frames-0001.jsonl` and later parts in order. ZIP export
+  concatenates these into the legacy `frames.jsonl`, retaining zero-based
+  `recordingSegment` and original timestamps. Events span the entire session.
+  Check `summary.json` for `complete`, `stopReason`, `segments`, losses and errors.
+  Recovered and automatically stopped sessions are marked incomplete. Compare
+  `diagnosticOverheadMs` on the analysis path with writer-side `recorderQueueMs`
+  and `jpegEncodeMs` before attributing delays to inference.
 
 ## Camera lifecycle
 
@@ -102,3 +112,68 @@ Physical-device acceptance remains necessary:
 
 Source contracts: [CameraX ImageProxy](https://developer.android.com/reference/androidx/camera/core/ImageProxy#getImage())
 and [MediaPipe MediaImageContainer.close](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/java/com/google/mediapipe/framework/image/MediaImageContainer.java).
+
+## Galaxy A54 comparison protocol
+
+Use the signed preview from the PR run. Verify the packaged checksums and
+preview certificate before installing. Preserve the existing calibration and
+settings. Use the same lighting, orientation, distance and thermal conditions
+for each run. Log actual delegate, model, resolution and camera clock.
+Select PALM, PRECISION, EITHER, gestures, clicking and dragging, then arm on
+a safe surface. Do not record sensitive content. ZIP exports contain camera
+images and interactions in Aergis. Keep them local.
+
+1. Warm up for 30 seconds. Alternate equal movement runs without recording,
+   with recording, and with the mirror. Compare live pipeline counters and
+   thermal state. Do not attribute the whole difference to encoding.
+2. In Testing tools select 1024 MiB and start recording. Use **Test taps** in
+   ten blocks of ten intentional taps. Note attempts and false activations
+   independently. Require at least 95 intended hits, no repeated hits on a
+   sustained contact and no clicks on ten deliberately incomplete approaches.
+3. On a safe draggable surface perform ten continuous ten-second drags.
+   Verify one down, smooth movement and one release per attempt. Repeat with
+   a brief occlusion, a longer loss, a hand change and pause/resume. Confirm
+   the finger releases and the next tap works. Only Aergis activity touches
+   are logged. Check other surfaces independently.
+4. Repeat stationary, fast movement, edge and reacquisition checks with
+   INDEX_FINGERTIP. Run at least 15 minutes with adequate storage. Stop once,
+   save ZIP, check summary.json for completeness and recordingSegment order.
+5. Run `python3 tools/analyze_pointer_recording.py recording.zip`. Compare
+   retainedResultHz (goal 20 or higher) with the live inference rate and
+   recorder drops. Use ageAtDecisionMs only for CAMERA_ELAPSED_REALTIME
+   (median ≤100 ms, p95 ≤150 ms, long-term p95 ≤100 ms). For unknown clocks
+   only receipt-based age is available. Use exposureToOverlayMs p95 (goal ≤170 ms)
+   for visible overlay application callbacks from a REALTIME exposure.
+   Older recordings without this field cannot directly establish callback
+   latency. This callback does not measure screen scanout.
+   Inspect analyzerExecutorQueueMs separately. It can overlap sensorDeliveryMs.
+   Compare inferenceQueueMs, decisionMs, landmarkEncodeMs and JPEG cost.
+   CameraX conversion precedes delivery to the RGBA analyzer.
+6. Inspect contact.state, contact.rejection, owner, contactFrameId and
+   summary.json actionEvidence.pointerEvidence. A band-only approach cancels
+   on the first valid sample at or after 250 ms. An actual new crossing can
+   start fresh. A confirmed tap has its own independent pending timer.
+   A short visual guard for small refits preserves the previous target without
+   authorizing a click. Matches within 250 ms and four pixels are inferred.
+   Missing or competing observations leave effects unverified.
+
+Build 1533 supplies six distance samples, not the complete recording. The
+fixture labels synthetic prerequisites separately. No attempt count, actual
+resolution, exposure clock, cause of request 16, or external UI effect for
+requests 14 and 25 can be recovered from those distances. A reported 78 ms
+median serial inference already exceeds the 50 ms interval for 20 Hz.
+Neither a faster delegate nor a different capture mode is assumed to help.
+
+### Reading drag evidence
+
+For each local touch association check contactFrameId, touchSequence and
+observedDurationMs in pointerEvidence. MOVED_AND_RELEASED requires a sampled
+change of position and an UP. RELEASED alone can also mean a short movement
+fell between sampled MOVE events. CANCELLED and INCOMPLETE require inspection.
+Only an observed test target response establishes that local target effect.
+The association to an accessibility request remains inferred.
+
+The on-device comparison summary retains up to 512 contiguous analysis runs.
+Check lineageRunsOmitted for truncation. The exported frame stream retains
+later observations for offline comparison. A damaged final record in one
+segment is separated from the first record of the next segment during export.

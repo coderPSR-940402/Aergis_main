@@ -140,6 +140,29 @@ class MainActivity : ComponentActivity() {
         refreshSettings()
     }
 
+    private var lastDiagnosticTouchMs = 0L
+
+    // Only this activity's own window during explicit recording. Never inspect other apps.
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (TestingTools.state.value.status == RecordingStatus.RECORDING) {
+            val phase = when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> "DOWN"
+                android.view.MotionEvent.ACTION_MOVE ->
+                    if (ev.eventTime - lastDiagnosticTouchMs >= 100L) "MOVE" else null
+                android.view.MotionEvent.ACTION_UP -> "UP"
+                android.view.MotionEvent.ACTION_CANCEL -> "CANCEL"
+                else -> null
+            }
+            if (phase != null && ev.rawX.isFinite() && ev.rawY.isFinite()) {
+                lastDiagnosticTouchMs = ev.eventTime
+                TestingTools.event("local_touch", org.json.JSONObject().put("phase", phase)
+                    .put("downTimeMs", ev.downTime).put("eventTimeMs", ev.eventTime)
+                    .put("pixelX", ev.rawX).put("pixelY", ev.rawY))
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(

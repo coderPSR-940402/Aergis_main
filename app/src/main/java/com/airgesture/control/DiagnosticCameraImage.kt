@@ -1,7 +1,6 @@
 package com.airgesture.control
 
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.RectF
 import java.nio.ByteBuffer
 import kotlin.math.max
@@ -9,10 +8,18 @@ import kotlin.math.min
 
 /** Decode only a small image, respecting CameraX's RGBA plane padding. */
 internal object DiagnosticCameraImage {
+    // Bitmap.createBitmap copies its colors. Only staging arrays stay on the worker.
+    // Bound retention to one 960px diagnostic tile and a packed 4K source row.
+    private class Scratch {
+        var colors = IntArray(0)
+        var row = ByteArray(0)
+    }
+    private val scratch = ThreadLocal<Scratch>()
+
     fun decodeRgba(buffer: ByteBuffer, width: Int, height: Int, rowStride: Int,
         pixelStride: Int, rotation: Int, maxEdge: Int): Bitmap {
         require(width > 0 && height > 0 && maxEdge > 0 && pixelStride >= 4)
-        require(rotation in listOf(0, 90, 180, 270))
+        require(rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270)
         // CameraX planes start at zero. Other readers may have advanced their cursor.
         val data = buffer.duplicate().apply { rewind() }
         require(rowStride.toLong() >= width.toLong() * pixelStride) { "Incomplete RGBA row" }
@@ -24,30 +31,44 @@ internal object DiagnosticCameraImage {
         val h = max(1, (height * scale).toInt())
         val outW = if (rotation % 180 == 0) w else h
         val outH = if (rotation % 180 == 0) h else w
-        val pixels = IntArray(outW * outH)
+        val staging = scratch.get() ?: Scratch().also { scratch.set(it) }
+        val size = Math.multiplyExact(outW, outH)
+        val pixels = if (staging.colors.size >= size) staging.colors else IntArray(size).also {
+            if (size <= 960 * 960) staging.colors = it
+        }
         // Hoisted bounds check: the largest sampled index was validated against the plane above.
         val limit = data.limit()
-        val columnOffset = IntArray(w) { (it * width / w) * pixelStride }
-        require((((h - 1) * height / h).toLong() * rowStride) + columnOffset[w - 1] + 3 < limit) {
+        val columnOffset = IntArray(w) { (it.toLong() * width / w).toInt() * pixelStride }
+        require((((h - 1L) * height / h) * rowStride) + columnOffset[w - 1] + 3 < limit) {
             "Incomplete RGBA camera plane"
         }
         // One bulk direct-buffer transfer per sampled row. Per-channel direct reads
         // can cross the native boundary hundreds of thousands of times on Android,
         // blocking the next inference whenever the live mirror is visible.
-        val rowPixels = ByteArray(columnOffset[w - 1] + 4)
+        val rowBytes = columnOffset[w - 1] + 4
+        val rowPixels = if (staging.row.size >= rowBytes) staging.row else ByteArray(rowBytes).also {
+            if (rowBytes <= 4096 * 4) staging.row = it
+        }
+        // Rotate and mirror by walking a signed output stride per source row.
+        val step = when (rotation) { 0 -> -1; 90 -> h; 180 -> 1; else -> -h }
         for (y in 0 until h) {
-            val rowBase = (y * height / h) * rowStride
+            val rowBase = (y.toLong() * height / h).toInt() * rowStride
             data.position(rowBase)
-            data.get(rowPixels)
+            data.get(rowPixels, 0, rowBytes)
+            var dest = when (rotation) {
+                0 -> (y + 1) * w - 1
+                90 -> y
+                180 -> (h - 1 - y) * w
+                else -> size - 1 - y
+            }
             for (x in 0 until w) {
                 val index = columnOffset[x]
                 val color = ((rowPixels[index + 3].toInt() and 255) shl 24) or
                     ((rowPixels[index].toInt() and 255) shl 16) or
                     ((rowPixels[index + 1].toInt() and 255) shl 8) or
                     (rowPixels[index + 2].toInt() and 255)
-                val uprightX = when (rotation) { 90 -> h - 1 - y; 180 -> w - 1 - x; 270 -> y; else -> x }
-                val uprightY = when (rotation) { 90 -> x; 180 -> h - 1 - y; 270 -> w - 1 - x; else -> y }
-                pixels[uprightY * outW + outW - 1 - uprightX] = color
+                pixels[dest] = color
+                dest += step
             }
         }
         return Bitmap.createBitmap(pixels, outW, outH, Bitmap.Config.ARGB_8888)

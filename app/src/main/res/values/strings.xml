@@ -116,7 +116,9 @@
     <string name="pointer_feedback_invalid_tip">Tracking lost — invalid pointer measurement</string>
     <string name="pointer_feedback_vision_rejected">Tracking paused — delayed or invalid camera result</string>
     <string name="testing_title">Testing tools</string>
-    <string name="testing_description">See the camera and hand landmarks. Recording saves frame data and camera snapshots locally (2 fps, not video). Stop creates a PDF and detailed ZIP. Limit: 10 minutes.</string>
+    <string name="testing_tap_target">Test taps · %1$d hits</string>
+    <string name="testing_description">See the camera and hand landmarks. Recording saves touch positions inside Aergis, frame data and camera snapshots locally (2 fps, not video). Stop creates a PDF and detailed ZIP. Up to 20 minutes or 36,000 frames. Allow extra space for the ZIP.</string>
+    <string name="testing_storage">Recording limit: %1$d MiB · Tap to change</string>
     <string name="testing_mirror_show">Show tracking mirror</string>
     <string name="testing_mirror_hide">Hide mirror</string>
     <string name="testing_mirror_drag">Tracking · drag here</string>

@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CameraClockTest {
+    @Test fun callbackAgeNeedsOrderedRealtimeSamples() {
+        assertEquals(112L, CameraClock.exposureAgeMs(1_000_900_000L, 1_113_100_000L))
+        assertEquals(null, CameraClock.exposureAgeMs(null, 500L))
+        assertEquals(null, CameraClock.exposureAgeMs(500L, 499L))
+        assertEquals(null, CameraClock.exposureAgeMs(0L, 500L))
+    }
+
     @Test fun nearbyUnknownClockCannotBeUsedToRejectAFrameAsStale() {
         assertEquals(FrameTimeSource.ANALYZER_UPTIME,
             CameraClock.detect(ns(9_700), 10_000, 10_020))

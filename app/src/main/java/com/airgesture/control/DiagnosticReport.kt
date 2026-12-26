@@ -108,7 +108,7 @@ internal object DiagnosticReport {
                 val runs = comparisons?.keys()?.asSequence()?.sorted()?.toList().orEmpty()
                 for (segment in runs) {
                     if (y > 610f) {
-                        wrap(c, "Additional contiguous runs omitted from this preview. All ${runs.size} runs are in summary.json in the ZIP.", y + 15f)
+                        wrap(c, "Additional contiguous runs omitted from this preview. See summary.json for summarized runs and frames.jsonl for raw observations.", y + 15f)
                         break
                     }
                     text(c, segment, 36f, y + 19f, 12f, true); y += 28f

@@ -4,6 +4,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DragActionArbitrationTest {
+    @Test fun freezeRequiresOngoingContactAndDoesNotAdmitAnotherHand() {
+        fun freeze(active: Boolean = true, fresh: Boolean = true, hands: Int = 0,
+            same: Boolean = false, missing: Boolean = true) =
+            DragActionArbitration.freezePinch(active, fresh, hands, same, missing)
+        assertEquals(true, freeze())
+        assertEquals(true, freeze(hands = 1, same = true))
+        assertEquals(false, freeze(hands = 1))
+        assertEquals(false, freeze(hands = 2, same = true))
+        assertEquals(false, freeze(fresh = false))
+        assertEquals(false, freeze(active = false))
+        assertEquals(false, freeze(hands = 1, same = true, missing = false))
+    }
+
     @Test fun primaryNavigationEscapesActiveDrag() {
         for (action in listOf(AirAction.BACK, AirAction.HOME, AirAction.RECENTS,
             AirAction.NOTIFICATIONS, AirAction.QUICK_SETTINGS))

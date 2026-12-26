@@ -38,6 +38,13 @@ internal class CapturedCameraFrame private constructor(
     private val preparePixels: () -> RgbaFrameData,
     private val releasePixels: () -> Unit
 ) : AutoCloseable {
+    // Written by the single capture worker before the synchronized processor handoff.
+    var analyzerQueueMs: Long? = null
+    var handoffUptimeMs: Long? = null
+    var copyFailures = 0L
+    var replacementsBeforeOffer = 0L
+    var analyzerGapMs: Long? = null
+
     private var prepared: RgbaFrameData? = null
     private val closed = AtomicBoolean(false)
 

@@ -28,7 +28,7 @@ internal class PointerPinchController(
     }
 
     fun update(candidate: PointerCoordinateMapper.Point, approaching: Boolean, pressed: Boolean,
-        timestampMs: Long, positionTrusted: Boolean = true): Result {
+        timestampMs: Long, positionTrusted: Boolean = true, cancelledApproach: Boolean = false): Result {
         if (positionTrusted) lastTrustedAt = timestampMs
         var phase = PointerInteractionPhase.AIMING
         val point = if (approaching || pressed) {
@@ -50,6 +50,13 @@ internal class PointerPinchController(
             val start = releaseAt
             val from = releasePoint
             if (start != null && from != null) {
+                // A slow approach can cross the real threshold after the candidate
+                // expires. Protect only small refits for one tracking-gap budget.
+                // No command lock or confirmation evidence survives cancellation.
+                if (cancelledApproach && timestampMs - start in 0L..350L &&
+                    distance(from, candidate) <= suspiciousReleaseStep) {
+                    return Result(from, PointerInteractionPhase.AIMING)
+                }
                 // MediaPipe may refit the hand as the pinch opens. If that refit puts the
                 // index estimate far from the frozen click target, do not expose the
                 // discontinuity. Brief false-open bursts retain the exact target; a real

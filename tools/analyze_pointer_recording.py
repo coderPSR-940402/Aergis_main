@@ -103,16 +103,78 @@ def metrics(rows, mode, segment):
     }
 
 
+def touch_evidence(events):
+    """Conservative association only. Local touches can also come from a human."""
+    rows = [e for e in events if isinstance(e, dict)]
+    def valid(e, *keys):
+        return all(type(e.get(k)) in (float, int) and math.isfinite(e[k]) for k in keys)
+
+    downs = [e for e in rows if e.get("event") == "local_touch" and e.get("phase") == "DOWN"
+             and valid(e, "downTimeMs", "pixelX", "pixelY")]
+    downs.sort(key=lambda e: e["downTimeMs"])
+    times = [e["downTimeMs"] for e in downs]
+    responses = collections.Counter(e["downTimeMs"] for e in rows
+                                    if e.get("event") == "target_response" and valid(e, "downTimeMs"))
+    candidates = []
+    uses = collections.Counter()
+    for e in rows:
+        if e.get("event") != "action_requested" or e.get("action") != "TAP":
+            continue
+        matches = []
+        if valid(e, "timestampMs", "visiblePixelX", "visiblePixelY"):
+            t = e["timestampMs"]
+            for d in downs[bisect.bisect_left(times, t):bisect.bisect_right(times, t + 100)]:
+                if (abs(d["pixelX"] - e["visiblePixelX"]) <= 1 and
+                        abs(d["pixelY"] - e["visiblePixelY"]) <= 1):
+                    matches.append(d["downTimeMs"])
+        uses.update(matches)
+        candidates.append((e.get("requestId"), matches))
+    result = []
+    for request, matches in candidates:
+        if not matches:
+            status = "UNKNOWN"
+        elif len(matches) != 1 or uses[matches[0]] != 1 or responses[matches[0]] > 1:
+            status = "AMBIGUOUS"
+        else:
+            status = "TARGET_RESPONSE" if responses[matches[0]] else "LOCAL_DOWN_ONLY"
+        result.append(dict(requestId=request, evidence=status))
+    return result
+
+
 def operational_summary(frames, events):
     """Summarize observations independently of optional pointer comparisons."""
     frames = [f for f in frames if isinstance(f, dict)]
     events = [e for e in events if isinstance(e, dict)]
     times = [f['timestampMs'] for f in frames if valid_milliseconds(f.get('timestampMs'))]
     timings = collections.defaultdict(list)
+    completed = []
+    contacts = []
+    for event in events:
+        if event.get('event') == 'overlay_applied' and valid_milliseconds(event.get('queueToAppliedMs')):
+            timings['queueToAppliedMs'].append(event['queueToAppliedMs'])
+        if (event.get('event') == 'overlay_applied' and event.get('visible') is True
+                and valid_milliseconds(event.get('exposureToOverlayMs'))):
+            timings['exposureToOverlayMs'].append(event['exposureToOverlayMs'])
     for frame in frames:
+        if isinstance(frame.get('contact'), dict):
+            contacts.append(frame['contact'])
+        for key in ('diagnosticOverheadMs', 'recorderQueueMs', 'jpegEncodeMs', 'landmarkEncodeMs'):
+            if valid_milliseconds(frame.get(key)):
+                timings[key].append(frame[key])
         timing = frame.get('timing')
         if isinstance(timing, dict):
-            for key in ('frameAgeAtStartMs', 'captureToAnalysisMs', 'preprocessMs',
+            if valid_milliseconds(frame.get('timestampMs')) and valid_milliseconds(frame.get('resultTimestampMs')):
+                completed.append(frame['timestampMs'])
+            # Unknown sensor clocks can measure receipt-to-decision only.
+            if timing.get('timeSource') == 'CAMERA_ELAPSED_REALTIME':
+                for key in ('sensorDeliveryMs', 'ageAtDecisionMs'):
+                    if valid_milliseconds(timing.get(key)):
+                        timings[key].append(timing[key])
+            elif valid_milliseconds(timing.get('ageAtDecisionMs')):
+                timings['receiptToDecisionMs'].append(timing['ageAtDecisionMs'])
+            for key in ('analyzerExecutorQueueMs', 'analyzerGapMs', 'captureCopyAndReleaseMs',
+                        'inferenceQueueMs', 'workerPixelPreparationMs', 'mpImageBuildMs', 'decisionMs',
+                        'frameAgeAtStartMs', 'captureToAnalysisMs', 'preprocessMs',
                         'inferenceMs', 'publishMs', 'frameToPointerMs'):
                 if valid_milliseconds(timing.get(key)):
                     timings[key].append(timing[key])
@@ -134,6 +196,10 @@ def operational_summary(frames, events):
         else:
             by_action[action][event['outcome']] += 1
     return {
+        'retainedResultHz': (1000 * (len(completed) - 1) / (completed[-1] - completed[0])
+                             if len(completed) > 1 and completed[-1] > completed[0] else None),
+        'contactStates': counts(contacts, 'state'),
+        'contactRejections': counts(contacts, 'rejection'),
         'durationMs': max(times) - min(times) if len(times) >= 2 else None,
         'commands': {
             'pointerDisabledGestureFrames': sum(f.get('pointerEnabled') is False and
@@ -223,6 +289,10 @@ def analyze(frames, events, metadata):
     overlay = [e for e in events if isinstance(e, dict) and e.get("event") == "overlay_applied"]
     return {
         **operational_summary(frames, events),
+        "tapEvidence": touch_evidence(events),
+        "tapEvidenceLimit": "Local DOWN within 0-100 ms and 1 px per axis, response by downTimeMs. Association only.",
+        "dispatchDenials": [{k: e.get(k) for k in ("requestId", "stage", "reason")}
+                            for e in events if isinstance(e, dict) and e.get("event") == "dispatch_denial"],
         "sourceCommit": metadata.get("sourceCommit"), "historicalSource": metadata.get("historicalSource"),
         "frames": len(frames), "invalidOrUncomparedFrames": invalid,
         "unreadableFrameRecords": sum(not isinstance(f, dict) for f in frames),
@@ -244,6 +314,14 @@ def analyze(frames, events, metadata):
     }
 
 
+def read_frame_directory(directory):
+    """Read both legacy and rolled local logs, preserving damaged-line markers."""
+    frames = read_records((directory / "frames.jsonl").read_text())
+    for path in sorted(directory.glob("frames-[0-9][0-9][0-9][0-9].jsonl")):
+        frames.extend(read_records(path.read_text()))
+    return frames
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording", type=pathlib.Path)
@@ -256,7 +334,7 @@ def main():
         archive = zipfile.ZipFile(args.recording)
         read = lambda name: archive.read(name).decode("utf-8")
     try:
-        frames = read_records(read("frames.jsonl"))
+        frames = read_frame_directory(args.recording) if archive is None else read_records(read("frames.jsonl"))
         try:
             events = read_records(read("events.jsonl"))
         except (FileNotFoundError, KeyError):
