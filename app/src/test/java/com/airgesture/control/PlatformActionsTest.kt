@@ -14,6 +14,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PlatformActionsTest {
+    @Test fun rotationTogglePolicyKeepsExistingTargetContract() {
+        assertEquals(android.view.Surface.ROTATION_90,
+            RotationTogglePolicy.targetRotation(landscape = true, naturalLandscape = true))
+        assertEquals(android.view.Surface.ROTATION_0,
+            RotationTogglePolicy.targetRotation(landscape = true, naturalLandscape = false))
+        assertEquals(android.view.Surface.ROTATION_90,
+            RotationTogglePolicy.targetRotation(landscape = false, naturalLandscape = false))
+        assertEquals(android.view.Surface.ROTATION_0,
+            RotationTogglePolicy.targetRotation(landscape = false, naturalLandscape = true))
+    }
+
+    @Test fun rotationOverrideStorePersistsAndRestoresOneOriginalSnapshot() {
+        val context = RuntimeEnvironment.getApplication()
+        val preferences = context.getSharedPreferences("test_rotation_override", android.content.Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val store = RotationOverrideStore(preferences)
+        assertNull(store.active())
+
+        val original = RotationSettingsSnapshot(autoRotation = 1, userRotation = android.view.Surface.ROTATION_180)
+        assertTrue(store.begin(original))
+        assertEquals(original, store.active())
+
+        store.clear()
+        assertNull(store.active())
+    }
+
     @Test fun publicFlowsSubmitGenericIntentsWithoutClaimingCompletion() {
         val cases = mapOf(AirAction.WEB_SEARCH to Intent.ACTION_WEB_SEARCH,
             AirAction.WIFI_CONTROLS to Settings.ACTION_WIFI_SETTINGS,
