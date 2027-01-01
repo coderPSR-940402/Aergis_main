@@ -140,8 +140,17 @@ arm control or enable gesture actions. Protected screens still block actions.
 
 ## Pointer touch controls
 
-Aim with the index fingertip. With control armed, the pointer enabled and
-**pinch clicking** enabled, bring the **thumb and middle fingertip** together:
+**Palm center** is the default on installation and on first upgrade. Keep the
+wrist and four knuckles visible. The yellow marker in Tracking Mirror sits halfway
+between the wrist and the average of the four knuckles. Pink marks the click pair.
+Calibrate reach separately for this mode. The original Fingertip and Knuckle modes
+remain selectable in Precision tools and retain thumb–middle clicking.
+
+With control armed, the pointer on and **Pinch clicking** enabled, spread your
+index and middle fingers into a V. Aim with the palm, then bring the two tips
+close together. The thumb is not required. The initial projected threshold is
+0.23 of the palm scale. Reopening to about 0.41 rearms the detector. Depth
+separation can reject apparent contact. These thresholds need device validation.
 
 - Confirmed contact requests one bounded tap at the frozen visible pointer target.
 - Keeping contact closed does not repeat the tap or turn it into a long press.
@@ -158,7 +167,7 @@ The detector requires observed opening before contact, contact confirmation and
 separation before another click. The cursor anchors around contact. By default,
 a confirmed pinch taps immediately, even if you keep your fingertips together.
 With **Hold to drag** enabled, separate after a quick pinch to tap. For a drag,
-keep thumb and middle fingertips together until pickup, then move and separate
+keep the selected fingertips together until pickup, then move and separate
 to drop. [Timing and verification notes](docs/pinch-intent.md) cover slow cameras
 and lost tracking.
 Mapped classifier commands are suppressed during pointer pinch evidence; a

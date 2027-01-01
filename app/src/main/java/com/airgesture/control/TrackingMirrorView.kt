@@ -89,18 +89,18 @@ internal class TrackingMirrorView(context: Context) : View(context) {
                     rect.left + end.x * rect.width(), rect.top + end.y * rect.height(), paint)
             }
             if (selected) {
-                val thumb = valid(4); val middle = valid(12)
-                if (thumb != null && middle != null) {
+                val first = valid(current.anchor.contactTip); val middle = valid(12)
+                if (first != null && middle != null) {
                     paint.color = Color.MAGENTA
-                    canvas.drawLine(rect.left + thumb.x * rect.width(), rect.top + thumb.y * rect.height(),
+                    canvas.drawLine(rect.left + first.x * rect.width(), rect.top + first.y * rect.height(),
                         rect.left + middle.x * rect.width(), rect.top + middle.y * rect.height(), paint)
                 }
             }
             hand.forEachIndexed { index, point ->
                 if (!point.x.isFinite() || !point.y.isFinite()) return@forEachIndexed
                 val x = rect.left + point.x * rect.width(); val y = rect.top + point.y * rect.height()
-                paint.color = when (index) { 8 -> Color.YELLOW; 4, 12 -> Color.MAGENTA; else -> color }
-                val keyPoint = index == 4 || index == 8 || index == 12
+                val keyPoint = index == current.anchor.contactTip || index == 12
+                paint.color = if (keyPoint) Color.MAGENTA else color
                 canvas.drawCircle(x, y, (if (keyPoint) 3.5f else 2f) * density, paint)
                 // Number every selected landmark; key control points stay numbered on other hands.
                 if (selected || keyPoint) {
@@ -108,6 +108,13 @@ internal class TrackingMirrorView(context: Context) : View(context) {
                     textPaint.setShadowLayer(2 * density, 0f, 0f, Color.BLACK)
                     canvas.drawText(landmarkLabels.getOrNull(index) ?: index.toString(), x + 3 * density, y - 3 * density, textPaint)
                     textPaint.clearShadowLayer()
+                }
+            }
+            if (selected) current.anchor.position(hand)?.let { aim ->
+                if (aim.x in 0f..1f && aim.y in 0f..1f) {
+                    paint.color = Color.YELLOW
+                    canvas.drawCircle(rect.left + aim.x * rect.width(), rect.top + aim.y * rect.height(),
+                        5f * density, paint)
                 }
             }
         }
