@@ -217,6 +217,17 @@ tracking gaps or changes in owner, calibration, filter, action epoch or rotation
 Relabel when changing stationary targets. FAST first-arrival time is a response
 proxy, not sustained settling or camera-to-display latency.
 
+The PDF and ZIP summary show the retained frame rate and largest gap. The offline
+analyzer reports the same `retainedFrameHz` and counts qualifying intervals in
+`retainedFrameIntervals`. Long pauses count. Damaged records and non-increasing
+timestamps break continuity. A null rate means there are no usable intervals.
+`retainedResultHz` uses only records with timing and a result timestamp. Neither
+rate measures raw camera FPS. Check recorder drops before interpreting slow rates.
+
+Use `frameToPointerMsByClock` for median and p95 pointer timing. The analyzer
+omits the combined `pipelineTimingMs.frameToPointerMs` when multiple clock
+sources occur. Compare runs with the same clock source and instrumentation.
+
 New recordings compare PRECISION, CURRENT, VC49 and CLASSIC from the same measured input.
 Older two-filter recordings still open and analyze normally; comparisons split
 when the set of recorded candidates changes.
