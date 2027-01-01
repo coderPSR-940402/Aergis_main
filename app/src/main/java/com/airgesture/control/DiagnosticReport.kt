@@ -55,7 +55,10 @@ internal object DiagnosticReport {
                 val inference = if (summary.isNull("meanInferenceMs")) "Inference timing unavailable"
                     else "Inference: ${decimal("meanInferenceMs")} ms average / ${summary.optLong("maximumInferenceMs")} ms max (${summary.optInt("inferenceSamples")} samples)"
                 text(c, inference, 36f, 163f)
-                text(c, "Largest analyzed-frame gap: ${summary.optLong("maximumFrameGapMs")} ms", 36f, 182f)
+                val rate = if (summary.isNull("retainedFrameHz")) "unavailable" else "${decimal("retainedFrameHz")} Hz"
+                val gap = if (summary.optInt("retainedFrameIntervals") == 0) "unavailable"
+                    else "${summary.optLong("maximumFrameGapMs")} ms"
+                text(c, "Retained frames: $rate   |   Largest gap: $gap", 36f, 182f)
                 fun count(key: String) = if (summary.isNull(key)) "unknown (recovered)" else summary.optLong(key).toString()
                 text(c, "Recorder drops: ${count("droppedRecords")}   |   Camera sample failures: ${count("imageFailures")}", 36f, 201f)
                 if (summary.optBoolean("recovered")) text(c,
