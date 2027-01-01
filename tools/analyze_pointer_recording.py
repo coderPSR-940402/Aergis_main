@@ -141,13 +141,50 @@ def touch_evidence(events):
     return result
 
 
+def retained_cadence(frames):
+    """Use elapsed time across positive intervals, including long stalls."""
+    previous = last_result = None
+    elapsed = result_elapsed = intervals = result_intervals = maximum = 0
+    for frame in frames:
+        t = frame.get('timestampMs') if isinstance(frame, dict) else None
+        if not valid_milliseconds(t):
+            previous = last_result = None
+            continue
+        if previous is not None:
+            if t > previous:
+                gap = t - previous
+                intervals += 1
+                elapsed += gap
+                maximum = max(maximum, gap)
+            else:
+                last_result = None
+        previous = t
+        if isinstance(frame.get('timing'), dict) and valid_milliseconds(frame.get('resultTimestampMs')):
+            if last_result is not None:
+                result_intervals += 1
+                result_elapsed += t - last_result
+            last_result = t
+    return {
+        'retainedFrameIntervals': intervals,
+        'maximumFrameGapMs': maximum,
+        'retainedFrameHz': 1000 * intervals / elapsed if intervals else None,
+        'retainedResultHz': 1000 * result_intervals / result_elapsed if result_intervals else None,
+    }
+
+
+def distribution(values):
+    return {'samples': len(values), 'median': statistics.median(values),
+            'p95': sorted(values)[math.ceil(.95 * len(values)) - 1]}
+
+
 def operational_summary(frames, events):
     """Summarize observations independently of optional pointer comparisons."""
+    cadence = retained_cadence(frames)
     frames = [f for f in frames if isinstance(f, dict)]
     events = [e for e in events if isinstance(e, dict)]
     times = [f['timestampMs'] for f in frames if valid_milliseconds(f.get('timestampMs'))]
     timings = collections.defaultdict(list)
-    completed = []
+    pointer_by_clock = collections.defaultdict(list)
     contacts = []
     for event in events:
         if event.get('event') == 'overlay_applied' and valid_milliseconds(event.get('queueToAppliedMs')):
@@ -163,8 +200,10 @@ def operational_summary(frames, events):
                 timings[key].append(frame[key])
         timing = frame.get('timing')
         if isinstance(timing, dict):
-            if valid_milliseconds(frame.get('timestampMs')) and valid_milliseconds(frame.get('resultTimestampMs')):
-                completed.append(frame['timestampMs'])
+            if valid_milliseconds(timing.get('frameToPointerMs')):
+                source = timing.get('timeSource')
+                clock = source if isinstance(source, str) and source else 'UNKNOWN'
+                pointer_by_clock[clock].append(timing['frameToPointerMs'])
             # Unknown sensor clocks can measure receipt-to-decision only.
             if timing.get('timeSource') == 'CAMERA_ELAPSED_REALTIME':
                 for key in ('sensorDeliveryMs', 'ageAtDecisionMs'):
@@ -175,9 +214,12 @@ def operational_summary(frames, events):
             for key in ('analyzerExecutorQueueMs', 'analyzerGapMs', 'captureCopyAndReleaseMs',
                         'inferenceQueueMs', 'workerPixelPreparationMs', 'mpImageBuildMs', 'decisionMs',
                         'frameAgeAtStartMs', 'captureToAnalysisMs', 'preprocessMs',
-                        'inferenceMs', 'publishMs', 'frameToPointerMs'):
+                        'inferenceMs', 'publishMs'):
                 if valid_milliseconds(timing.get(key)):
                     timings[key].append(timing[key])
+    if len(pointer_by_clock) == 1:
+        timings['frameToPointerMs'] = next(iter(pointer_by_clock.values()))
+
     def counts(records, field):
         return dict(collections.Counter(r[field] for r in records
                                        if isinstance(r.get(field), str)))
@@ -196,8 +238,8 @@ def operational_summary(frames, events):
         else:
             by_action[action][event['outcome']] += 1
     return {
-        'retainedResultHz': (1000 * (len(completed) - 1) / (completed[-1] - completed[0])
-                             if len(completed) > 1 and completed[-1] > completed[0] else None),
+        **cadence,
+        'frameToPointerMsByClock': {key: distribution(values) for key, values in pointer_by_clock.items()},
         'contactStates': counts(contacts, 'state'),
         'contactRejections': counts(contacts, 'rejection'),
         'durationMs': max(times) - min(times) if len(times) >= 2 else None,
@@ -212,8 +254,7 @@ def operational_summary(frames, events):
             'unpairedOutcomes': unpaired,
         },
         'selectionEvents': counts([e for e in events if e.get('event') == 'selection_changed'], 'kind'),
-        'pipelineTimingMs': {key: {'samples': len(values), 'median': statistics.median(values),
-            'p95': sorted(values)[math.ceil(.95 * len(values)) - 1]} for key, values in timings.items()},
+        'pipelineTimingMs': {key: distribution(values) for key, values in timings.items()},
     }
 
 
@@ -241,6 +282,7 @@ def analyze(frames, events, metadata):
             invalid += 1
             missing_since_last = True
             previous_candidates = None
+            previous_visible = None
             run = None
             continue
         reason = frame.get("pointerRejection", frame.get("reason"))

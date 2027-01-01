@@ -9,6 +9,29 @@ import java.util.zip.ZipOutputStream
 
 internal data class DiagnosticExport(val pdf: File, val bundle: File)
 
+/** Rates describe retained records only. A damaged line ends the current sequence. */
+internal class RetainedCadence {
+    private var previous: Long? = null
+    private var elapsedMs = 0.0
+    var intervals = 0
+        private set
+    var maximumGapMs = 0L
+        private set
+    val hz: Double? get() = if (intervals == 0) null else 1000.0 * intervals / elapsedMs
+
+    fun breakSequence() { previous = null }
+
+    fun record(timestampMs: Long) {
+        val start = previous
+        previous = timestampMs
+        if (start == null || timestampMs <= start) return
+        val gap = timestampMs - start
+        intervals++
+        elapsedMs += gap
+        maximumGapMs = maxOf(maximumGapMs, gap)
+    }
+}
+
 /** Writer-thread confined. Incremental logs remain available if export fails. */
 internal class DiagnosticSession private constructor(val directory: File, private val metadata: JSONObject,
     private val maxFrames: Int, private val recovered: Boolean) {
@@ -47,8 +70,7 @@ internal class DiagnosticSession private constructor(val directory: File, privat
     private var tracked = 0
     private var images = 0
     private var firstTimestamp: Long? = null
-    private var previousTimestamp: Long? = null
-    private var maximumGap = 0L
+    private val cadence = RetainedCadence()
     private var inferenceSamples = 0
     private var inferenceTotal = 0.0
     private var inferenceMax = 0L
@@ -117,8 +139,7 @@ internal class DiagnosticSession private constructor(val directory: File, privat
         val image = frame.optString("image")
         if (image.matches(Regex("images/frame-[0-9]+\\.jpg")) && File(directory, image).isFile) images++
         if (firstTimestamp == null) firstTimestamp = timestamp
-        previousTimestamp?.let { maximumGap = maxOf(maximumGap, timestamp - it) }
-        previousTimestamp = timestamp
+        cadence.record(timestamp)
         // Schema 1's top-level duration also included setup, publication and diagnostics.
         val timing = frame.optJSONObject("timing") ?: frame.takeIf { metadata.optInt("schema") >= 2 }
         timing?.optLong("inferenceMs", -1L)?.takeIf { it >= 0L }?.let { duration ->
@@ -210,7 +231,8 @@ internal class DiagnosticSession private constructor(val directory: File, privat
         val summary = JSONObject().put("complete", complete).put("segments", logs.size).put("frames", frames).put("tracked", tracked).put("cameraSamples", images)
             .put("durationMs", (stoppedAt - startedAt).coerceAtLeast(0L))
             .put("trackingPercent", if (frames == 0) 0.0 else tracked * 100.0 / frames)
-            .put("maximumFrameGapMs", maximumGap).put("inferenceSamples", inferenceSamples)
+            .put("retainedFrameHz", cadence.hz ?: JSONObject.NULL).put("retainedFrameIntervals", cadence.intervals)
+            .put("maximumFrameGapMs", cadence.maximumGapMs).put("inferenceSamples", inferenceSamples)
             .put("meanInferenceMs", if (inferenceSamples == 0) JSONObject.NULL else inferenceTotal / inferenceSamples)
             .put("maximumInferenceMs", if (inferenceSamples == 0) JSONObject.NULL else inferenceMax).put("reasons", JSONObject(reasons as Map<*, *>))
             .put("heatmap", JSONArray(heatmap.toList())).put("droppedRecords", if (recovered) JSONObject.NULL else droppedRecords)
@@ -298,6 +320,8 @@ internal class DiagnosticSession private constructor(val directory: File, privat
                         }.getOrNull()
                         if (frame == null) {
                             session.unreadableFrameRecords++
+                            session.cadence.breakSequence()
+                            session.lastVisible = null
                             session.comparisonRun = null
                         } else {
                             session.accumulate(frame)
