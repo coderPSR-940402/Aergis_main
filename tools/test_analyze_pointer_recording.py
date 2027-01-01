@@ -211,3 +211,37 @@ class RecordingAnalysisTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RecordingCadenceTest(unittest.TestCase):
+    def test_stalls_count_but_damage_and_clock_resets_do_not_bridge(self):
+        def sample(t):
+            return dict(timestampMs=t, resultTimestampMs=t, timing={})
+        rows = [sample(0), sample(50), sample(250), None, sample(5000),
+                sample(5000), sample(50), sample(150)]
+        data = analyze(rows, [], {})
+        self.assertEqual(3, data['retainedFrameIntervals'])
+        self.assertAlmostEqual(3000 / 350, data['retainedFrameHz'])
+        self.assertEqual(200, data['maximumFrameGapMs'])
+        self.assertEqual(data['retainedFrameHz'], data['retainedResultHz'])
+
+    def test_damage_interrupts_visibility_and_rate(self):
+        data = analyze([frame(0, cursorVisible=True), None, frame(500, cursorVisible=False)], [], {})
+        self.assertEqual(0, data['pointerVisibilityInterruptions'])
+        self.assertIsNone(data['retainedFrameHz'])
+        self.assertIsNone(data['retainedResultHz'])
+
+    def test_result_rate_skips_frames_without_results(self):
+        rows = [dict(timestampMs=t, resultTimestampMs=r, timing={})
+                for t, r in [(0, 0), (50, None), (100, 100)]]
+        data = analyze(rows, [], {})
+        self.assertEqual(20, data['retainedFrameHz'])
+        self.assertEqual(10, data['retainedResultHz'])
+
+    def test_mixed_pointer_clocks_have_no_pooled_percentiles(self):
+        rows = [dict(timing=dict(timeSource=source, frameToPointerMs=value)) for source, value in
+                [('CAMERA_ELAPSED_REALTIME', 140), ('ANALYZER_UPTIME', 20), (None, 90)]]
+        data = analyze(rows, [], {})
+        self.assertNotIn('frameToPointerMs', data['pipelineTimingMs'])
+        self.assertEqual({'CAMERA_ELAPSED_REALTIME': 140, 'ANALYZER_UPTIME': 20, 'UNKNOWN': 90},
+                         {k: v['median'] for k, v in data['frameToPointerMsByClock'].items()})
