@@ -53,7 +53,7 @@ data class AirRuntimeState(
     val controlMode: ControlMode = ControlMode.OFF,
     val foregroundContext: ForegroundContextState = ForegroundContextState(),
     val handPreference: ControlHandPreference = ControlHandPreference.EITHER,
-    val pointerAnchor: PointerAnchor = PointerAnchor.INDEX_FINGERTIP,
+    val pointerAnchor: PointerAnchor = PointerAnchor.PALM_CENTER,
     val visionReady: Boolean = false,
     val visionError: String? = null,
     val handsDetected: Int = 0,

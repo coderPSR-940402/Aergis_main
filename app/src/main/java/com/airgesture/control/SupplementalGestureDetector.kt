@@ -19,7 +19,7 @@ internal object SupplementalGestureGeometry {
         return index.distance2DTo(pinky, aspect).takeIf { it.isFinite() && it >= .025f }
     }
 
-    fun contact(hand: List<Point3D>, aspect: Float, depthScale: Float): Contact? {
+    fun contact(hand: List<Point3D>, aspect: Float, depthScale: Float, anchor: PointerAnchor = PointerAnchor.INDEX_FINGERTIP): Contact? {
         val width = palmWidth(hand, aspect) ?: return null
         val thumb = point(hand, 4) ?: return null
         val index = point(hand, 8) ?: return null
@@ -27,7 +27,7 @@ internal object SupplementalGestureGeometry {
         fun spatial(other: Point3D) = hypot(thumb.distance2DTo(other, aspect),
             (thumb.z - other.z) * depthScale) / width
         val sample = Contact(spatial(index), spatial(middle),
-            pointerContact.calculateNormalizedFingerDistance(hand, aspect))
+            anchor.contactSignal(pointerContact.calculateNormalizedFingerDistance(hand, aspect, anchor.contactTip)))
         return sample.takeIf { it.index.isFinite() && it.middle.isFinite() && it.middleProjected.isFinite() }
     }
 

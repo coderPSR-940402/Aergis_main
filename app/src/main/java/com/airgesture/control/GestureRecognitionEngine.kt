@@ -573,6 +573,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             }
         }
         val anchor = inputState.pointerAnchor
+        val indexMiddle = anchor == PointerAnchor.PALM_CENTER
         val fingertipAim = anchor == PointerAnchor.INDEX_FINGERTIP
         val pointerSample = if (fingertipAim || handSelection != null) anchor.position(reusablePointsList) else null
         diagnosticTrace?.put("pointerAnchor", anchor.name)
@@ -584,7 +585,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                 !AirRuntime.pointerClickingEnabled -> "clicking_disabled"
                 commandOwnerId == null -> "no_controlling_owner"
                 else -> "before_recognition_gates"
-            })
+            }, anchor)
         if (handSelection != null) {
             val directionalEnabled = RegisteredGesture.entries.any { it.isDirectionalGun && mappings.mapping(it) != AirAction.NONE }
             val generic = LandmarkGestureRecognizer.recognize(reusablePointsList, frameAspectRatio)
@@ -694,7 +695,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
         val refitAnchor = if (fingertipAim) pinchPointer.refitAnchor(timestamp) else null
         val pointerEvidence = if (handSelection != null && selectedHand != null) {
             poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio,
-                requireIndexTip = fingertipAim && refitAnchor == null)
+                requireIndexTip = fingertipAim && refitAnchor == null, indexMiddle = indexMiddle)
         } else null
         val pointerTouchTracking = freshness.gapMs <= 350L && !mappingChanged && !ownerChanged && !filterChanged &&
             CommandTrackingEligibility.isEligible(controlSafe, handSelection != null,
@@ -767,7 +768,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             !partialHand && !pinchDragRequested && !interpreter.hasPendingTap &&
             serviceAtFrame?.nativeTouchInFlight != true && !selectionPinch.isPointerLocked) {
             val depthScale = if (rotationDegrees % 180 != 0) 1f else frameAspectRatio
-            val contact = SupplementalGestureGeometry.contact(reusablePointsList, frameAspectRatio, depthScale)
+            val contact = SupplementalGestureGeometry.contact(reusablePointsList, frameAspectRatio, depthScale, anchor)
             val tilt = SupplementalGestureGeometry.tilt(reusablePointsList, frameAspectRatio)
             val legacyCanFire = gestureScore.isFinite() && gestureScore >= (gestureTuning?.confidencePercent ?: 65) / 100f &&
                 GestureActionPolicy.isClassifierActionEnabled(true, decision.action, pointerActive, registeredGesture)
@@ -904,7 +905,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                     .put("precision", point(comparison.precision)).put("classic", point(comparison.classic)))
                 ?.put("precisionTrusted", comparison.precisionTrusted)?.put("geometryAspectRatio", frameAspectRatio)
                 ?.put("pointerInteraction", AirRuntime.pointerInteraction.name)
-                ?.put("thumbMiddleDistance", DiagnosticFrameData.number(processed.normalizedDistance))
+                ?.put(if (indexMiddle) "indexMiddleDistance" else "thumbMiddleDistance", DiagnosticFrameData.number(processed.normalizedDistance))
                 ?.put("contact", interpreter.contactTrace())
                 ?.put("pointerGeometry", processed.poseEvidence.rejectionReason.name)
                 ?.put("contactConfirmedNow", processed.isClickEngaged)
@@ -1004,12 +1005,12 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             val rawTip = pointerSample
             AirRuntime.setRawPointerState(rawTip.x, rawTip.y, true, inputEpoch, rawPointerDeadlineMs)
             if (actionsFresh && poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio,
-                    requireIndexTip = fingertipAim).accepted) {
+                    requireIndexTip = fingertipAim, indexMiddle = indexMiddle).accepted) {
                 val depthScale = if (rotationDegrees % 180 != 0) 1f else frameAspectRatio
                 AirRuntime.setCalibrationGesture(CalibrationGestureFrame(timestamp, pointerEpoch,
                     handSelection.ownerId, rawTip.x, rawTip.y,
-                    pinchValidator.calculateNormalizedFingerDistance(reusablePointsList, frameAspectRatio),
-                    pinchValidator.calculateNormalizedFingerDepthDistance(reusablePointsList, frameAspectRatio, depthScale),
+                    anchor.contactSignal(pinchValidator.calculateNormalizedFingerDistance(reusablePointsList, frameAspectRatio, anchor.contactTip)),
+                    pinchValidator.calculateNormalizedFingerDepthDistance(reusablePointsList, frameAspectRatio, depthScale, anchor.contactTip),
                     if (selectedPoseEvidence?.accepted == true && gestureScore >= .7f) gestureName else "None",
                     // UI delivery-age checks use uptime even when camera timing includes sleep.
                     observedAtMs = SystemClock.uptimeMillis()))
@@ -1020,17 +1021,17 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
             diagnosticTrace?.put("pointerRejection", "CALIBRATION_PREVIEW_ONLY")?.put("cursorVisible", false)
         } else if (!AirRuntime.pointerEnabled && controlSafe && handSelection != null) {
             // A hidden cursor uses the explicit highlighted selection, never stale coordinates.
-            // Contact evidence needs thumb/middle/palm only; the pointing index may refit.
+            // Require both active contact tips even without a visible pointer.
             val selectionTouchAllowed = actionsFresh && freshness.gapMs <= 350L &&
                 !mappingChanged && !ownerChanged && !filterChanged && AirRuntime.pointerClickingEnabled &&
                 !motionBlocksTouch && AirAccessibilityService.instance?.nativeTouchInFlight != true &&
-                poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio, requireIndexTip = false).accepted
+                poseEvidenceEvaluator.evaluatePointer(reusablePointsList, frameAspectRatio, requireIndexTip = false, indexMiddle = indexMiddle).accepted
             diagnosticTrace?.put("selectionPinchAllowed", selectionTouchAllowed)
             val depthScale = if (rotationDegrees % 180 != 0) 1f else frameAspectRatio
             val separation = if (selectionTouchAllowed)
-                pinchValidator.calculateNormalizedFingerDistance(reusablePointsList, frameAspectRatio) else null
+                anchor.contactSignal(pinchValidator.calculateNormalizedFingerDistance(reusablePointsList, frameAspectRatio, anchor.contactTip)) else null
             val depth = if (selectionTouchAllowed)
-                pinchValidator.calculateNormalizedFingerDepthDistance(reusablePointsList, frameAspectRatio, depthScale) else null
+                pinchValidator.calculateNormalizedFingerDepthDistance(reusablePointsList, frameAspectRatio, depthScale, anchor.contactTip) else null
             val service = AirAccessibilityService.instance
             if (service?.scanConfirmationActive == true) {
                 val confidentPose = commandTracking && gestureScore in (gestureTuning?.confidencePercent ?: 65) / 100f..1f
@@ -1041,7 +1042,7 @@ class GestureRecognitionEngine(private val context: Context) : AutoCloseable {
                     (separation != null && separation.isFinite() && separation >= SELECTION_OPEN_DISTANCE)
                 val signal = when {
                     motionWasActive || !actionsFresh -> ScanHandSignal.Uncertain
-                    clearContact -> ScanHandSignal.Candidate(AirAction.SELECT_ITEM, ActionOrigin.POINTER, "thumb_middle")
+                    clearContact -> ScanHandSignal.Candidate(AirAction.SELECT_ITEM, ActionOrigin.POINTER, if (indexMiddle) "index_middle" else "thumb_middle")
                     pinchOpen && supplemental != null && supplementalAction != null &&
                         supplementalAction in SCAN_CONFIRMATION_ACTIONS ->
                         ScanHandSignal.Candidate(supplementalAction, ActionOrigin.GESTURE, supplemental.gesture.name)

@@ -2,7 +2,7 @@ package com.airgesture.control.pointer
 
 import kotlin.math.hypot
 
-/** Thumb-middle contact. Tracking must observe separation before accepting a click. */
+/** Fingertip contact. Tracking must observe separation before accepting a click. */
 class ClickHysteresisStateMachine(
     private val engageThreshold: Float = 0.18f,
     private val releaseThreshold: Float = 0.32f,

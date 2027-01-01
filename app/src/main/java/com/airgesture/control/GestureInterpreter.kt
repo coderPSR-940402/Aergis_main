@@ -111,7 +111,8 @@ class GestureInterpreter(
                 (timestampMs <= previousEvidence || timestampMs - previousEvidence > 350L)))
             resetActions()
         lastEvidenceAt = timestampMs
-        val poseEvidence = poseEvidenceEvaluator.evaluatePointer(landmarks, aspectRatio, requireIndexTip = anchor == PointerAnchor.INDEX_FINGERTIP && !allowIndexRefit)
+        val poseEvidence = poseEvidenceEvaluator.evaluatePointer(landmarks, aspectRatio, requireIndexTip = anchor == PointerAnchor.INDEX_FINGERTIP && !allowIndexRefit,
+            indexMiddle = anchor == PointerAnchor.PALM_CENTER)
         val position = anchor.position(landmarks) ?: run {
             resetActions()
             return null
@@ -129,7 +130,7 @@ class GestureInterpreter(
             val smoothedPoint = smoother.filter(position.x, position.y, timestampMs)
             pointerFilter.filter(smoothedPoint.x, smoothedPoint.y, timestampMs).also { lastStablePointer = it }
         }
-        val dNorm = validator.calculateNormalizedFingerDistance(landmarks, aspectRatio).coerceIn(0f, 1.5f)
+        val dNorm = validator.calculateNormalizedFingerDistance(landmarks, aspectRatio, anchor.contactTip).coerceIn(0f, 1.5f)
         if (!poseEvidence.accepted || !actionsAllowed) {
             // Rejected geometry or blocked actions must not carry dwell/swipe history forward.
             clickStateMachine.reset()
@@ -144,8 +145,8 @@ class GestureInterpreter(
                 poseEvidence
             )
         }
-        val depthSeparation = validator.calculateNormalizedFingerDepthDistance(landmarks, aspectRatio, depthScale)
-        val clickState = clickStateMachine.processFrame(dNorm, timestampMs, depthSeparation)
+        val depthSeparation = validator.calculateNormalizedFingerDepthDistance(landmarks, aspectRatio, depthScale, anchor.contactTip)
+        val clickState = clickStateMachine.processFrame(anchor.contactSignal(dNorm), timestampMs, depthSeparation)
         if (!dNorm.isFinite() || !depthSeparation.isFinite()) {
             // Invalid contact resets the detector. That reset is never an opening.
             pendingTapAt = null
@@ -187,4 +188,3 @@ class GestureInterpreter(
         internal const val PENDING_TAP_MAX_MS = 250L
     }
 }
-

@@ -94,12 +94,12 @@ class ActionMappingStore(context: Context) {
     }
 
     fun pointerAnchor(): PointerAnchor = runCatching {
-        val value = prefs.getString("pointer_anchor", null)
-        PointerAnchor.entries.firstOrNull { it.name == value } ?: PointerAnchor.INDEX_FINGERTIP
-    }.getOrDefault(PointerAnchor.INDEX_FINGERTIP)
+        val value = prefs.getString("pointer_anchor_v2", null)
+        PointerAnchor.entries.firstOrNull { it.name == value } ?: PointerAnchor.PALM_CENTER
+    }.getOrDefault(PointerAnchor.PALM_CENTER)
 
     fun setPointerAnchor(anchor: PointerAnchor) {
-        prefs.edit().putString("pointer_anchor", anchor.name).apply()
+        prefs.edit().putString("pointer_anchor_v2", anchor.name).apply()
         AirRuntime.pointerAnchor = anchor
     }
 
