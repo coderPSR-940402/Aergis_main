@@ -73,7 +73,7 @@ class CalibrationEngineIntegrationTest {
 
     @Test fun palmModeIgnoresIndexMotionAndUsesIndependentReachCalibration() {
         val selected = ActionMappingStore(RuntimeEnvironment.getApplication())
-        assertEquals(PointerAnchor.INDEX_FINGERTIP, selected.pointerAnchor())
+        assertEquals(PointerAnchor.PALM_CENTER, selected.pointerAnchor())
         try {
             selected.setPointerAnchor(PointerAnchor.PALM)
             assertEquals(PointerAnchor.PALM, ActionMappingStore(RuntimeEnvironment.getApplication()).pointerAnchor())
@@ -113,6 +113,65 @@ class CalibrationEngineIntegrationTest {
         } finally {
             selected.setPointerAnchor(PointerAnchor.INDEX_FINGERTIP)
         }
+    }
+
+    @Test fun centerTracksWristAndKnucklesIndependentlyOfFingertips() {
+        AirRuntime.pointerAnchor = PointerAnchor.PALM_CENTER
+        val sample = hand().toMutableList().apply {
+            this[0] = NormalizedLandmark.create(.52f, .80f, 0f)
+            this[9] = NormalizedLandmark.create(.48f, .42f, 0f)
+            this[13] = NormalizedLandmark.create(.56f, .46f, 0f)
+        }
+        repeat(4) { publish(sample, 1000L + it * 100L) }
+        assertEquals(.515f, AirRuntime.rawPointerSnapshot().x, .0001f)
+        assertEquals(.635f, AirRuntime.rawPointerSnapshot().y, .0001f)
+        sample[8] = sample[12]
+        publish(sample, 1400L)
+        assertEquals(.635f, AirRuntime.rawPointerSnapshot().y, .0001f)
+        val profile = PointerCalibrationProfile(top = .10f, bottom = .45f)
+        assertTrue(store.save(profile, anchor = PointerAnchor.PALM))
+        assertNull(store.activeProfile(ControlHandPreference.EITHER, false, PointerAnchor.PALM_CENTER))
+    }
+
+    @Test fun centerClicksOnlyOnIndexMiddleClosureAndRearmsAfterOpening() {
+        withMappedBackService { shadow ->
+            AirRuntime.pointerAnchor = PointerAnchor.PALM_CENTER
+            AirRuntime.gesturesEnabled = false
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            var time = 1000L
+            fun frames(points: List<NormalizedLandmark>, count: Int = 4) {
+                repeat(count) {
+                    publish(points, time)
+                    time += 100L
+                    looper.idle()
+                }
+            }
+            val open = hand().toMutableList().apply { this[8] = NormalizedLandmark.create(.42f, .65f, 0f) }
+            val near = open.toMutableList().apply { this[8] = NormalizedLandmark.create(.51f, .65f, 0f) }
+            frames(near)
+            frames(open)
+            val target = AirRuntime.pointerSnapshot()
+            frames(open.toMutableList().apply { this[4] = this[12] })
+            frames(near.toMutableList().apply { this[8] = NormalizedLandmark.create(.55f, .65f, -.12f) })
+            assertTrue(shadow.gesturesDispatched.isEmpty())
+            frames(open)
+            frames(near, 6)
+            val tap = shadow.gesturesDispatched.single()
+            assertFalse(tap.description().getStroke(0).willContinue())
+            assertEquals(target.x, AirRuntime.pointerX, .0001f)
+            assertEquals(target.y, AirRuntime.pointerY, .0001f)
+            tap.callback()!!.onCompleted(tap.description())
+            frames(near)
+            assertEquals(1, shadow.gesturesDispatched.size)
+            frames(open)
+            frames(near)
+            assertEquals(2, shadow.gesturesDispatched.size)
+        }
+    }
+
+    @Test fun centerCanPickUpMoveAndReleaseWithIndexAndMiddle() {
+        AirRuntime.pointerAnchor = PointerAnchor.PALM_CENTER
+        assertHeldPinchPicksUpMovesAndDropsWithoutExtraTap()
     }
 
     @Test fun palmModeCanDragWithTheExistingThumbMiddlePinch() {
@@ -1708,8 +1767,13 @@ class CalibrationEngineIntegrationTest {
             withMappedBackService { shadow ->
                 AirRuntime.gesturesEnabled = false
                 val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-                val open = hand()
-                val closed = open.toMutableList().apply { this[4] = NormalizedLandmark.create(.56f, .65f, 0f) }
+                val open = hand().toMutableList().apply {
+                    if (AirRuntime.pointerAnchor == PointerAnchor.PALM_CENTER)
+                        this[8] = NormalizedLandmark.create(.42f, .65f, 0f)
+                }
+                val closed = open.toMutableList().apply {
+                    this[AirRuntime.pointerAnchor.contactTip] = NormalizedLandmark.create(.56f, .65f, 0f)
+                }
                 repeat(4) { publish(open, 1000L + it * 100L); looper.idle() }
                 publish(closed, 1400L); looper.idle()
                 publish(closed, 1500L); looper.idle()

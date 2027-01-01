@@ -46,9 +46,10 @@
     <string name="diagnostics_dispatch_counts">Dispatch outcomes: %1$d completed • %2$d cancelled • %3$d rejected • %4$d policy-denied • %5$d submitted • %6$d unavailable • %7$d failed</string>
     <string name="diagnostics_privacy_note">This summary shows counts and reasons. If you start a recording in Testing Tools, Aergis saves sampled camera images, hand landmarks, and gesture and action data on this device. Older recordings are removed after 30 days or when storage limits are reached during export. Save the ZIP outside Aergis to keep a copy.</string>
     <string name="pointer_anchor_title">Pointer tracking point</string>
-    <string name="pointer_anchor_fingertip">Index fingertip</string>
-    <string name="pointer_anchor_palm">Palm</string>
-    <string name="pointer_anchor_help">Palm mode aims from the base of your middle finger. Each tracking point has its own reach calibration.</string>
+    <string name="pointer_anchor_fingertip">Fingertip</string>
+    <string name="pointer_anchor_palm">Knuckle</string>
+    <string name="pointer_anchor_center">Palm center</string>
+    <string name="pointer_anchor_help">Palm center tracks halfway between your wrist and knuckles. Spread your index and middle fingers, then bring their tips together to click. Fingertip and Knuckle use the original thumb and middle finger pinch. Calibrate each mode separately.</string>
     <string name="pointer_mode">Pointer mode</string>
     <string name="pointer_mode_description">Enable pointer tracking</string>
     <string name="gesture_actions">Gesture Commands</string>
@@ -130,7 +131,7 @@
     <string name="testing_mirror_live">Live · %1$d ms · %2$d hands</string>
     <string name="testing_mirror_live_pipeline">Live · camera→pointer %1$d ms · %2$d hands</string>
     <string name="testing_mirror_live_capture_pipeline">Live · capture→pointer %1$d ms · %2$d hands</string>
-    <string name="testing_mirror_legend">8 aim · 4 + 12 pinch · box = reach</string>
+    <string name="testing_mirror_legend">Yellow = aim · Pink = click tips · Box = reach</string>
     <string name="testing_mirror_expand">Expand mirror</string>
     <string name="testing_mirror_shrink">Shrink mirror</string>
     <string name="testing_record_start">Start recording</string>
@@ -200,7 +201,7 @@
     <string name="ui_gestures_screen_description">22 gestures, each with its own device action. New gestures start disabled until assigned.</string>
     <string name="ui_implemented">Available</string>
     <string name="ui_pointer_gestures">Pointer interaction</string>
-    <string name="ui_pointer_gestures_description">Fingertip movement, tap and vertical scroll are supported by the current pointer engine. Start with actions disarmed to practice.</string>
+    <string name="ui_pointer_gestures_description">Pointer movement, tap and vertical scroll are supported by the current pointer engine. Start with actions disarmed to practice.</string>
     <string name="ui_mapping_selection_help">Choose a gesture action, then Save. Select Disabled to turn off that gesture mapping. Pinch controls remain separate.</string>
     <string name="ui_change_mapping">Change action: %1$s</string>
     <string name="ui_settings_screen_description">Shape how Aergis works with you.</string>
@@ -251,7 +252,7 @@
     <string name="ui_mapping_save">Save</string>
     <string name="ui_mapping_cancel">Cancel</string>
     <string name="calibration_raw_preview">Hand position within the camera view</string>
-    <string name="calibration_guided_intro">Choose a relaxed hand position. Capture the four corners of your comfortable movement area, then save. Use a thumb-to-middle pinch or the on-screen button to capture each corner.</string>
+    <string name="calibration_guided_intro">Choose a relaxed hand position. Capture the four corners of your comfortable movement area, then save. Use your selected pinch or the on-screen button to capture each corner.</string>
     <string name="calibration_begin_guided">Calibrate comfortable reach</string>
     <string name="calibration_actions_disarmed">Keep actions off while capturing all four corners. Hand tracking stays on; use the touchscreen to capture and save. Enable actions only after saving.</string>
     <string name="calibration_corner_top_left">1 of 4 · Move to your comfortable top-left corner.</string>
@@ -299,7 +300,7 @@
     <string name="action_unavailable">Unavailable on this Android version</string>
     <string name="action_media_help">Controls the current media player. Open a player first; support depends on that app.</string>
     <string name="gesture_tuning_title">Tune this gesture</string>
-    <string name="gesture_tuning_help">Hold a mapped pose briefly to confirm one command, then relax to rearm. Six experimental poses default to Disabled. Scroll and swipe actions work without the pointer. Assign Arm one motion command, hold the hand still briefly, then move up/down/left/right once. Thumb-to-middle contact clicks once; release rearms. For precision dragging, assign Precision drag to a distinct pose: invoke to press, aim to move, relax and invoke again to release. Pinch clicks are suppressed during dragging. Pointing Up touch mappings remain disabled while aiming.</string>
+    <string name="gesture_tuning_help">Hold a mapped pose briefly to confirm one command, then relax to rearm. Six experimental poses default to Disabled. Scroll and swipe actions work without the pointer. Assign Arm one motion command, hold the hand still briefly, then move up/down/left/right once. Close the selected fingertips once to click. Separate to rearm. For precision dragging, assign Precision drag to a distinct pose: invoke to press, aim to move, relax and invoke again to release. Pinch clicks are suppressed during dragging. Pointing Up touch mappings remain disabled while aiming.</string>
     <string name="tuning_confidence">Recognition confidence: %1$d%%</string>
     <string name="tuning_volume">Volume steps: %1$d</string>
     <string name="tuning_scroll">Scroll distance: %1$d%% of screen</string>
@@ -325,7 +326,7 @@
     <string name="action_activate_focused">Activate focused control</string>
     <string name="motion_armed_help">Motion armed: hold still briefly, then move once. Expires in 3 seconds.</string>
     <string name="pointer_clicking">Pinch clicking</string>
-    <string name="pointer_clicking_help">Thumb–middle contact clicks once: tap the anchored target with the pointer on, or activate the highlighted item with it off. Works independently of Gesture Commands.</string>
+    <string name="pointer_clicking_help">Close the selected fingertips to tap once. With the pointer off, this activates the highlighted item. Works independently of Gesture Commands.</string>
     <string name="mapping_double_gun_left">Double finger gun left</string>
     <string name="mapping_double_gun_right">Double finger gun right</string>
     <string name="mapping_double_gun_up">Double finger gun up</string>
@@ -345,7 +346,7 @@
     <string name="touch_free_preset_help">Fill unassigned poses with next item, previous item, select, scrolling, app search, system panels, motion control and pointer toggle. Existing assignments stay unchanged. Review the mappings in the gesture library and practise the poses before use.</string>
     <string name="touch_free_preset_complete">All navigation setup actions have a gesture assigned. Existing mappings were kept.</string>
     <string name="touch_free_preset_missing">Still unassigned: %1$s. Assign these actions to gestures below. Existing mappings were kept.</string>
-    <string name="calibration_touch_free">Touch-free: aim steadily at each corner, then pinch thumb to middle finger once. After four corners, hold an open palm for 1 second to save. Hold a closed fist for 1.2 seconds to cancel. Actions stay disarmed.</string>
+    <string name="calibration_touch_free">Touch-free: aim steadily at each corner, then close the selected fingertips once. After four corners, hold an open palm for 1 second to save. Hold a closed fist for 1.2 seconds to cancel. Actions stay disarmed.</string>
     <string name="calibration_wrong_corner">Corner not captured. Follow the indicated corner order and keep opposite edges aligned. Release the pinch, aim steadily, then try again.</string>
     <string name="action_feedback_message">%1$s · %2$s</string>
     <string name="feedback_requested">Waiting for Android</string>
@@ -360,7 +361,7 @@
     <string name="capture_notification_pause">Pause controls</string>
     <string name="capture_notification_stop">Stop capture</string>
     <string name="pointer_dragging">Hold to drag</string>
-    <string name="pointer_dragging_help">Touch thumb and middle fingertips briefly and separate to tap. Keep them together until pickup, then move and separate to drop. Turn off for immediate taps.</string>
+    <string name="pointer_dragging_help">Close the selected fingertips briefly and separate to tap. Keep them together until pickup, then move and separate to drop. Turn off for immediate taps.</string>
     <string name="pointer_classic_smooth">Classic smooth</string>
     <string name="pointer_classic_smooth_help">Try the pointer smoothing from the older app. Turn off to return to Precision.</string>
     <string name="gaze_lab_title">Gaze Lab</string>

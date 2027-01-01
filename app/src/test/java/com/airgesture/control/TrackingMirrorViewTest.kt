@@ -28,15 +28,21 @@ class TrackingMirrorViewTest {
         val view = TrackingMirrorView(RuntimeEnvironment.getApplication()).apply {
             layout(0, 0, 340, 456)
             frame = MirrorFrame(photo, listOf(hand), "TRACKING · Open_Palm", 0,
-                "hand 0 · NONE\nraw 0.64,0.13 map 0.65,0.11\npinch 0.51 palm · AIMING\ncursor 0.65,0.11 · actions false", SystemClock.uptimeMillis())
+                "hand 0 · NONE\nraw 0.64,0.13 map 0.65,0.11\npinch 0.51 palm · AIMING\ncursor 0.65,0.11 · actions false", SystemClock.uptimeMillis(), anchor = PointerAnchor.PALM_CENTER)
         }
         val output = Bitmap.createBitmap(340, 456, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(output))
         // mdpi footer is 106px, leaving a centered 340px square at y=5.
         assertEquals("The mirror must contain real camera pixels", Color.rgb(65, 80, 95), output.getPixel(25, 280))
-        assertEquals("Landmark 8 must align with the camera fingertip", Color.YELLOW, output.getPixel((.36f * 340).toInt(), (5 + .13f * 340).toInt()))
+        fun pixel(x: Float, y: Float) = output.getPixel((x * 340).toInt(), (5 + y * 340).toInt())
+        assertEquals("Index contact", Color.MAGENTA, pixel(.36f, .13f))
+        assertEquals("Middle contact", Color.MAGENTA, pixel(.51f, .07f))
+        assertEquals("Aim at the palm center", Color.YELLOW, pixel(.5275f, .685f))
         val file = File("build/reports/testing-tools/mirror-render.png").apply { parentFile!!.mkdirs() }
         file.outputStream().use { output.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        view.frame = requireNotNull(view.frame).copy(anchor = PointerAnchor.INDEX_FINGERTIP)
+        view.draw(Canvas(output))
+        assertEquals("Fingertip mode keeps the original aim", Color.YELLOW, pixel(.36f, .13f))
     }
 
     @Test fun staleAndFailedFramesAreNeverReportedLive() {

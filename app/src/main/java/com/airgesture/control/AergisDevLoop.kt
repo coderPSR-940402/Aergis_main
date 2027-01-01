@@ -47,11 +47,11 @@ internal object AergisDevLoop {
     /** Copy geometry before recognition/action gates; never feed it back into control. */
     fun recordContactGeometry(points: List<com.airgesture.control.filtering.Point3D>,
         aspect: Float, depthScale: Float, frameId: Long, owner: String?, epoch: Long, input: Long,
-        gate: String) {
+        gate: String, anchor: PointerAnchor) {
         val current = worker ?: return
         runCatching {
-            val distance = contactValidator.calculateNormalizedFingerDistance(points, aspect)
-            val depth = contactValidator.calculateNormalizedFingerDepthDistance(points, aspect, depthScale)
+            val distance = anchor.contactSignal(contactValidator.calculateNormalizedFingerDistance(points, aspect, anchor.contactTip))
+            val depth = contactValidator.calculateNormalizedFingerDepthDistance(points, aspect, depthScale, anchor.contactTip)
             val now = android.os.SystemClock.uptimeMillis()
             current.observe { contactGeometry(frameId, now, owner, epoch, input, distance, depth, gate) }
         }

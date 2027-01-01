@@ -31,21 +31,21 @@ class GuidedCalibrationFlowTest {
             controller.newIntent(android.content.Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_CALIBRATION))
             assertEquals(0, session(activity).sampleCount())
             assertEquals(PointerCalibrationSession.State.COLLECTING, session(activity).state())
-            assertFalse(PointerCalibrationStore(activity).enabled())
+            assertFalse(PointerCalibrationStore(activity).enabled(anchor = PointerAnchor.PALM_CENTER))
         } finally { controller.pause().stop().destroy() }
     }
 
     @Test fun recreationDoesNotReplayCalibrationOrOverwriteTheSavedProfile() {
         val context = RuntimeEnvironment.getApplication() as Context
         val original = PointerCalibrationProfile.COMFORTABLE_REACH
-        PointerCalibrationStore(context).save(original)
+        PointerCalibrationStore(context).save(original, anchor = PointerAnchor.PALM_CENTER)
         val request = android.content.Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_CALIBRATION)
         val controller = Robolectric.buildActivity(MainActivity::class.java, request).setup()
         try {
             controller.recreate()
             assertEquals(android.content.Intent.ACTION_MAIN, controller.get().intent.action)
             assertEquals(PointerCalibrationSession.State.IDLE, session(controller.get()).state())
-            assertEquals(original, PointerCalibrationStore(context).profile())
+            assertEquals(original, PointerCalibrationStore(context).profile(anchor = PointerAnchor.PALM_CENTER))
             assertNotEquals(ControlMode.ARMED, AirRuntime.controlMode)
         } finally { controller.pause().stop().destroy() }
     }
@@ -75,7 +75,7 @@ class GuidedCalibrationFlowTest {
     @Test fun cancellingClearsDraftAndPreservesSavedProfile() = withActivity { activity ->
         val store = PointerCalibrationStore(activity)
         val original = PointerCalibrationProfile.COMFORTABLE_REACH
-        assertTrue(store.save(original))
+        assertTrue(store.save(original, anchor = PointerAnchor.PALM_CENTER))
         invoke(activity, "startCalibration")
         AirRuntime.setRawPointerState(.2f, .2f, true)
         invoke(activity, "captureCalibrationSample")
@@ -83,8 +83,8 @@ class GuidedCalibrationFlowTest {
         invoke(activity, "cancelCalibration")
         assertEquals(PointerCalibrationSession.State.IDLE, session(activity).state())
         assertEquals(0, session(activity).sampleCount())
-        assertEquals(original, store.profile())
-        assertTrue(store.enabled())
+        assertEquals(original, store.profile(anchor = PointerAnchor.PALM_CENTER))
+        assertTrue(store.enabled(anchor = PointerAnchor.PALM_CENTER))
         assertNotEquals(ControlMode.ARMED, AirRuntime.controlMode)
     }
 
@@ -96,9 +96,9 @@ class GuidedCalibrationFlowTest {
         }
         invoke(activity, "completeCalibration")
         val store = PointerCalibrationStore(activity)
-        assertTrue(store.enabled())
-        assertEquals(.2f, store.profile().left, .0001f)
-        assertEquals(.8f, store.profile().bottom, .0001f)
+        assertTrue(store.enabled(anchor = PointerAnchor.PALM_CENTER))
+        assertEquals(.2f, store.profile(anchor = PointerAnchor.PALM_CENTER).left, .0001f)
+        assertEquals(.8f, store.profile(anchor = PointerAnchor.PALM_CENTER).bottom, .0001f)
         assertEquals(PointerCalibrationSession.State.IDLE, session(activity).state())
         assertNotEquals(ControlMode.ARMED, AirRuntime.controlMode)
     }
@@ -108,7 +108,7 @@ class GuidedCalibrationFlowTest {
         invoke(activity, "captureCalibrationSample")
         assertEquals(0, session(activity).sampleCount())
         assertEquals(PointerCalibrationSession.State.COLLECTING, session(activity).state())
-        assertFalse(PointerCalibrationStore(activity).enabled())
+        assertFalse(PointerCalibrationStore(activity).enabled(anchor = PointerAnchor.PALM_CENTER))
     }
 
     @Test fun stalledCameraPointCannotAdvanceManualCalibration() = withActivity { activity ->
@@ -161,9 +161,9 @@ class GuidedCalibrationFlowTest {
             repeat(5) { frame(x,y) }; frame(x,y,.1f)
         }
         assertEquals(4,session(activity).sampleCount())
-        assertFalse(PointerCalibrationStore(activity).enabled())
+        assertFalse(PointerCalibrationStore(activity).enabled(anchor = PointerAnchor.PALM_CENTER))
         repeat(11) { frame(.5f,.5f,pose="Open_Palm") }
-        assertTrue(PointerCalibrationStore(activity).enabled())
+        assertTrue(PointerCalibrationStore(activity).enabled(anchor = PointerAnchor.PALM_CENTER))
         assertEquals(PointerCalibrationSession.State.IDLE,session(activity).state())
         assertEquals(ControlMode.READY,AirRuntime.controlMode)
     }
@@ -184,7 +184,7 @@ class GuidedCalibrationFlowTest {
                     "Left:1", .5f, .5f, .7f, 0f, "Closed_Fist", observedAtMs = now - age))
             }
             assertEquals("Cancellation with observation age $age", expected, session(activity).state())
-            assertFalse(PointerCalibrationStore(activity).enabled())
+            assertFalse(PointerCalibrationStore(activity).enabled(anchor = PointerAnchor.PALM_CENTER))
         }
     }
 
@@ -194,7 +194,7 @@ class GuidedCalibrationFlowTest {
         val now = android.os.SystemClock.uptimeMillis()
         repeat(8) { method.invoke(activity, CalibrationGestureFrame(now,AirRuntime.actionEpoch-1,"Left:1",.8f,.2f,.1f,0f,"Open_Palm")) }
         assertEquals(0,session(activity).sampleCount())
-        assertFalse(PointerCalibrationStore(activity).enabled())
+        assertFalse(PointerCalibrationStore(activity).enabled(anchor = PointerAnchor.PALM_CENTER))
     }
 
     private fun invoke(activity: MainActivity, method: String) {

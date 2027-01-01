@@ -40,8 +40,12 @@ class PoseGeometryEvidenceEvaluator(
 
     /** Pointer pinch needs its fingertips and palm anchors visible, not the wrist or little tip. */
     fun evaluatePointer(landmarks: List<Point3D>, aspectRatio: Float = 1f,
-        requireIndexTip: Boolean = true): PoseGeometryEvidence = evaluate(landmarks, aspectRatio, pointerOnly = true,
-            requiredIndices = if (requireIndexTip) null else intArrayOf(4, 5, 12, 17))
+        requireIndexTip: Boolean = true, indexMiddle: Boolean = false): PoseGeometryEvidence = evaluate(landmarks, aspectRatio, pointerOnly = true,
+            requiredIndices = when {
+                indexMiddle -> intArrayOf(5, 8, 12, 17)
+                requireIndexTip -> null
+                else -> intArrayOf(4, 5, 12, 17)
+            })
 
     fun evaluateGesture(landmarks: List<Point3D>, gesture: RegisteredGesture?, aspectRatio: Float = 1f): PoseGeometryEvidence =
         evaluate(landmarks, aspectRatio, pointerOnly = false,
@@ -92,7 +96,7 @@ class PoseGeometryEvidenceEvaluator(
         val boundedBoneRatio = indexBoneRatio.coerceIn(0f, maximumIndexBoneToPalmRatio * 2f)
         val boundedFingertipRatio = fingertipRatio.coerceIn(0f, 2f)
         // Projected palm width shrinks when a hand turns, while an extended index may
-        // remain long. That ratio is not evidence against thumb-middle contact. The
+        // remain long. That ratio is not evidence against fingertip contact. The
         // pointer path already requires visible finite landmarks, nonzero palm width,
         // trusted cursor motion and an observed open/contact/release sequence.
         // Keep the legacy whole-hand constraint for classifier commands only.

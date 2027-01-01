@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private var gesturesEnabled by mutableStateOf(true)
     private var pointerDraggingEnabled by mutableStateOf(false)
     private var pointerClickingEnabled by mutableStateOf(true)
-    private var pointerAnchor by mutableStateOf(PointerAnchor.INDEX_FINGERTIP)
+    private var pointerAnchor by mutableStateOf(PointerAnchor.PALM_CENTER)
     private var handPreference by mutableStateOf(ControlHandPreference.EITHER)
     private var sessionStartError by mutableStateOf<String?>(null)
     private var accessibilityEnabled by mutableStateOf(false)
@@ -753,7 +753,8 @@ class MainActivity : ComponentActivity() {
                 HorizontalProductDivider()
                 Text(stringResource(R.string.pointer_anchor_title), style = MaterialTheme.typography.titleSmall)
                 AergisSegmentedTabs(
-                    listOf(stringResource(R.string.pointer_anchor_fingertip), stringResource(R.string.pointer_anchor_palm)),
+                    listOf(stringResource(R.string.pointer_anchor_fingertip), stringResource(R.string.pointer_anchor_palm),
+                        stringResource(R.string.pointer_anchor_center)),
                     pointerAnchor.ordinal,
                     { index ->
                         val selected = PointerAnchor.entries[index]
@@ -868,7 +869,11 @@ class MainActivity : ComponentActivity() {
                     ControlHandPreference.EITHER -> R.string.hand_either
                 }),
                 stringResource(if (isLandscape()) R.string.orientation_landscape else R.string.orientation_portrait),
-                stringResource(if (pointerAnchor == PointerAnchor.PALM) R.string.pointer_anchor_palm else R.string.pointer_anchor_fingertip)))
+                stringResource(when (pointerAnchor) {
+                    PointerAnchor.PALM_CENTER -> R.string.pointer_anchor_center
+                    PointerAnchor.PALM -> R.string.pointer_anchor_palm
+                    PointerAnchor.INDEX_FINGERTIP -> R.string.pointer_anchor_fingertip
+                })))
             Text(stringResource(R.string.calibration_status,
                 stringResource(if (calibrationEnabled) R.string.calibration_status_enabled else R.string.calibration_status_disabled),
                 calibrationSampleCount))

@@ -17,16 +17,17 @@ class KinematicValidator {
         private const val MIN_PALM_WIDTH_PX = 0.001f
     }
 
-    fun calculateNormalizedFingerDistance(landmarks: List<Point3D>, aspectRatio: Float = 1f): Float {
+    @JvmOverloads
+    fun calculateNormalizedFingerDistance(landmarks: List<Point3D>, aspectRatio: Float = 1f, contactTip: Int = THUMB_TIP): Float {
         if (!aspectRatio.isFinite() || aspectRatio <= 0f) return Float.NaN
         if (landmarks.size <= PINKY_MCP) return 1.0f
 
-        val thumbTip = landmarks[THUMB_TIP]
+        val firstTip = landmarks[contactTip]
         val middleTip = landmarks[MIDDLE_TIP]
 
         // A turned hand can collapse the projected index-to-pinky width although
         // the wrist-to-middle-base axis remains visible. Use the larger of two
-        // independent palm axes so a real thumb-middle contact does not require
+        // independent palm axes so a real fingertip contact does not require
         // physically pushing the fingertips beyond each other. The fingertip
         // positions never contribute to their own normalization.
         //
@@ -34,7 +35,7 @@ class KinematicValidator {
         // estimated z must not turn projected overlap into an unintended click.
         val palmScale = projectedPalmScale(landmarks, aspectRatio)
             .coerceAtLeast(MIN_PALM_WIDTH_PX)
-        return thumbTip.distance2DTo(middleTip, aspectRatio) / palmScale
+        return firstTip.distance2DTo(middleTip, aspectRatio) / palmScale
     }
 
     /** Palm scale derived only from stable anchors, independent of finger closure.
@@ -57,12 +58,12 @@ class KinematicValidator {
      * This differs from [aspectRatio] when the camera buffer is rotated 90/270 degrees.
      */
     fun calculateNormalizedFingerDepthDistance(landmarks: List<Point3D>, aspectRatio: Float = 1f,
-        depthScale: Float = aspectRatio): Float {
+        depthScale: Float = aspectRatio, contactTip: Int = THUMB_TIP): Float {
         if (landmarks.size <= PINKY_MCP || !aspectRatio.isFinite() || aspectRatio <= 0f ||
             !depthScale.isFinite() || depthScale <= 0f) return Float.NaN
         val palmWidth = landmarks[INDEX_MCP].distance2DTo(landmarks[PINKY_MCP], aspectRatio)
             .coerceAtLeast(MIN_PALM_WIDTH_PX)
-        return abs(landmarks[THUMB_TIP].z - landmarks[MIDDLE_TIP].z) * depthScale / palmWidth
+        return abs(landmarks[contactTip].z - landmarks[MIDDLE_TIP].z) * depthScale / palmWidth
     }
 
     fun validateAndConstrainIndexTip(

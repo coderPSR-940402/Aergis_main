@@ -29,7 +29,8 @@ internal data class MirrorFrame(val bitmap: Bitmap?, val hands: List<List<Point3
     val calibration: PointerCalibrationProfile? = null,
     /** Exposure age only for a synchronized sensor; otherwise capture-callback age. */
     val pipelineAgeMs: Long = -1L,
-    val sensorClockSynchronized: Boolean = true) {
+    val sensorClockSynchronized: Boolean = true,
+    val anchor: PointerAnchor = AirRuntime.pointerAnchor) {
     fun isLive(nowMs: Long): Boolean = bitmap != null && nowMs - timestampMs in 0L..1000L
 }
 
@@ -219,7 +220,9 @@ internal object TestingTools {
         val comparison = trace?.optJSONObject("comparison")
         val pointer = AirRuntime.pointerSnapshot()
         val selected = trace?.optInt("selectedHandIndex", -1)?.takeIf { it >= 0 }?.toString() ?: "—"
-        val pinch = trace?.optDouble("thumbMiddleDistance")?.takeIf { it.isFinite() }
+        val distanceKey = if (trace?.optString("pointerAnchor") == PointerAnchor.PALM_CENTER.name)
+            "indexMiddleDistance" else "thumbMiddleDistance"
+        val pinch = trace?.optDouble(distanceKey)?.takeIf { it.isFinite() }
             ?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
         return "hand $selected · ${trace?.optString("pointerRejection", "waiting") ?: "waiting"}\n" +
             "raw ${coordinate(trace?.optJSONObject("uprightTip"))} map ${coordinate(comparison?.optJSONObject("mappedTip"))}\n" +
