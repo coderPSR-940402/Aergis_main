@@ -31,6 +31,7 @@ class PartialHandFallbackIntegrationTest {
 
     @Before
     fun setUp() {
+        AirRuntime.pointerAnchor = PointerAnchor.INDEX_FINGERTIP
         val context = RuntimeEnvironment.getApplication() as Context
         context.getSharedPreferences("aergis_calibration", Context.MODE_PRIVATE).edit().clear().commit()
         TestingTools.setFilterMode(PointerFilterMode.CURRENT)
@@ -45,6 +46,7 @@ class PartialHandFallbackIntegrationTest {
 
     @After
     fun tearDown() {
+        AirRuntime.pointerAnchor = PointerAnchor.PALM_CENTER
         engine.close()
         GazeLab.clearCalibration()
         AirRuntime.controlMode = ControlMode.OFF

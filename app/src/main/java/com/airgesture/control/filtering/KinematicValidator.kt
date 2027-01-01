@@ -17,6 +17,7 @@ class KinematicValidator {
         private const val MIN_PALM_WIDTH_PX = 0.001f
     }
 
+    @JvmOverloads
     fun calculateNormalizedFingerDistance(landmarks: List<Point3D>, aspectRatio: Float = 1f, contactTip: Int = THUMB_TIP): Float {
         if (!aspectRatio.isFinite() || aspectRatio <= 0f) return Float.NaN
         if (landmarks.size <= PINKY_MCP) return 1.0f
